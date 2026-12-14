@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Driftline: Aether Wars</title>
+<meta name="claude:search" content="Driftline: Aether Wars is a real-time space strategy game in 3D. You mine aether from moons, build stations and shipyards with construction ships, then command fleets with shields, special abilities and fog of war against a computer opponent. Dark starfield, glowing nebula and neon faction colours, in the style of classic space RTS skirmish games.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=Exo+2:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#04060d;--panel:rgba(8,14,28,.86);--line:rgba(120,170,255,.22);--ink:#dfe8ff;--dim:#8a9bbd;--acc:#3fe0c8;--acc2:#ffcf5a;--bad:#ff5a6e;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 "Exo 2",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit}
+#game{position:fixed;inset:0}
+#gl,#fx{position:absolute;inset:0;width:100%;height:100%;display:block}
+#fx{pointer-events:none}
+.hud{position:absolute;z-index:3}
+#top{left:0;right:0;top:0;display:flex;align-items:center;gap:14px;padding:8px 12px;background:linear-gradient(180deg,rgba(4,8,18,.92),rgba(4,8,18,0));pointer-events:none}
+#top>*{pointer-events:auto}
+.res{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 12px;font-family:"Chakra Petch",sans-serif;font-weight:600;font-size:17px}
+.res i{width:14px;height:14px;border-radius:3px;display:inline-block}
+.res small{color:var(--dim);font-weight:400;font-size:12px}
+#ae i{background:#5fe8ff;transform:rotate(45deg);box-shadow:0 0 10px #5fe8ff}
+#cr i{background:var(--acc2);border-radius:50%;box-shadow:0 0 10px var(--acc2)}
+#clock{margin-left:auto;font-family:"Chakra Petch";color:var(--dim)}
+.tb{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 11px;cursor:pointer;min-width:40px;min-height:34px}
+.tb:hover{border-color:var(--acc)}
+#idle{display:none}
+#bottom{left:0;right:0;bottom:0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;padding:10px;align-items:end;pointer-events:none}
+#bottom>*{pointer-events:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;backdrop-filter:blur(6px)}
+#mini{display:block;width:240px;height:175px;border-radius:10px;cursor:pointer}
+#sel{height:175px;padding:12px 14px;overflow:hidden;display:flex;gap:14px}
+#cmd{display:grid;grid-template-columns:repeat(4,58px);grid-auto-rows:58px;gap:6px;padding:10px;min-height:175px;align-content:start}
+.cb{position:relative;border:1px solid var(--line);background:rgba(20,32,58,.8);border-radius:8px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px;font-size:10px;line-height:1.1;text-align:center;color:var(--ink)}
+.cb img{width:32px;height:32px}
+.cb .k{position:absolute;top:2px;left:4px;font-family:"Chakra Petch";font-size:11px;color:var(--acc2)}
+.cb:hover{border-color:var(--acc);background:rgba(30,50,86,.9)}
+.cb.off{opacity:.4}
+.cb.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.cb .cd{position:absolute;inset:0;background:rgba(0,0,0,.6);border-radius:8px;transform-origin:bottom}
+.port{width:120px;flex:none;display:flex;flex-direction:column;align-items:center;gap:4px}
+.port img{width:86px;height:86px;filter:drop-shadow(0 0 8px currentColor)}
+.info{flex:1;display:flex;flex-direction:column;gap:6px}
+.info h3{margin:0;font:700 20px/1.1 "Chakra Petch"}
+.info .cls{color:var(--dim);font-size:13px}
+.bar{height:9px;border-radius:5px;background:rgba(255,255,255,.08);overflow:hidden;width:min(100%,320px)}
+.bar b{display:block;height:100%}
+.bar.h b{background:linear-gradient(90deg,#43e07a,#a6ff6d)}
+.bar.s b{background:linear-gradient(90deg,#3a8bff,#5fe8ff)}
+.stat{font-size:13px;color:var(--dim)}
+.stat em{color:var(--ink);font-style:normal}
+.q{display:flex;gap:6px;flex-wrap:wrap}
+.q div{position:relative;width:44px;height:44px;border:1px solid var(--line);border-radius:6px;cursor:pointer;overflow:hidden;background:rgba(20,32,58,.7)}
+.q div img{width:100%;height:100%}
+.q div i{position:absolute;left:0;bottom:0;height:4px;background:var(--acc)}
+.grid{display:flex;flex-wrap:wrap;gap:5px;align-content:flex-start;overflow:auto}
+.grid div{width:46px;height:50px;border:1px solid var(--line);border-radius:6px;padding:2px;cursor:pointer;background:rgba(20,32,58,.7)}
+.grid div img{width:40px;height:36px;display:block;margin:auto}
+.grid div i{display:block;height:4px;border-radius:2px;margin-top:2px}
+#msgs{left:50%;top:60px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
+.msg{background:var(--panel);border:1px solid var(--line);padding:6px 14px;border-radius:8px;font-size:14px;animation:fade 4s forwards}
+.msg.bad{border-color:var(--bad);color:#ffc2ca}
+.msg.good{border-color:var(--acc)}
+@keyframes fade{0%{opacity:0;transform:translateY(-6px)}8%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
+#tip{position:absolute;z-index:9;pointer-events:none;max-width:260px;background:rgba(6,10,22,.96);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;display:none}
+#tip b{font-family:"Chakra Petch";font-size:15px}
+#tip .c{color:var(--acc2)}
+#goal{right:12px;top:58px;width:270px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px}
+#goal h4{margin:0 0 4px;font:600 14px "Chakra Petch";color:var(--acc2)}
+#goal ol{margin:0;padding-left:18px}
+#goal .x{float:right;cursor:pointer;color:var(--dim);background:none;border:0;padding:0 4px}
+.screen{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(ellipse at 30% 20%,rgba(63,224,200,.12),transparent 50%),radial-gradient(ellipse at 80% 80%,rgba(255,77,106,.14),transparent 50%),rgba(2,4,10,.82);overflow:auto}
+.card{width:min(920px,100%);background:rgba(6,10,22,.9);border:1px solid var(--line);border-radius:16px;padding:28px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.card h1{margin:0;font:700 clamp(34px,6vw,52px)/1.05 "Chakra Petch";letter-spacing:.01em}
+.card h1 span{color:var(--acc)}
+.card .sub{color:var(--dim);margin:6px 0 20px}
+.facs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px}
+.fac{border:1px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;display:flex;gap:12px;align-items:center;background:rgba(14,22,40,.7);text-align:left}
+.fac img{width:64px;height:64px;flex:none}
+.fac h3{margin:0;font:700 19px "Chakra Petch"}
+.fac p{margin:3px 0 0;font-size:13px;color:var(--dim)}
+.fac.on{border-color:currentColor;box-shadow:0 0 0 1px currentColor inset}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin:18px 0}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{background:none;border:0;padding:10px 16px;cursor:pointer;min-height:44px}
+.seg button:disabled{opacity:.3;cursor:default}
+.seg button.on{background:rgba(63,224,200,.18);color:#fff}
+.pick{display:flex;flex-direction:column;gap:4px}
+.lbl{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.go{background:linear-gradient(180deg,#3fe0c8,#1fa596);color:#022;border:0;border-radius:10px;padding:12px 30px;font:700 18px "Chakra Petch";cursor:pointer;min-height:48px}
+.go:hover{filter:brightness(1.1)}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:4px 24px;font-size:13px;color:var(--dim);margin-top:8px}
+.keys b{color:var(--ink);font-family:"Chakra Petch";display:inline-block;min-width:96px}
+.how{font-size:14px;color:var(--dim);margin:0}
+.how b{color:var(--ink)}
+#end .big{font:700 clamp(40px,8vw,64px)/1 "Chakra Petch";margin:0}
+#end table{border-collapse:collapse;margin:16px 0;width:100%;max-width:420px}
+#end td{padding:6px 10px;border-bottom:1px solid var(--line)}
+#end td:last-child,#end td:nth-child(2){text-align:right}
+#err{position:fixed;left:10px;bottom:10px;z-index:20;color:#ffb3bd;font-size:12px;max-width:60vw;white-space:pre-wrap}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:11;background:var(--bg);font:600 18px "Chakra Petch";color:var(--dim)}
+@media(max-width:900px){#mini{width:170px;height:124px}#sel{height:124px}#cmd{grid-template-columns:repeat(4,46px);grid-auto-rows:46px;min-height:124px}.cb img{width:24px;height:24px}.port{display:none}#goal{display:none}}
+</style>
+</head>
+<body>
+<div id="load">Loading Driftline…</div>
+<div id="game">
+  <canvas id="gl"></canvas>
+  <canvas id="fx"></canvas>
+  <div id="top" class="hud">
+    <div class="res" id="ae" title="Aether: mined from moons, spent on everything"><i></i><span>0</span></div>
+    <div class="res" id="cr" title="Crew: generated by starbases and habitats, needed for ships"><i></i><span>0</span><small></small></div>
+    <button class="tb" id="idle" title="Select an idle worker (period key)"></button>
+    <div id="clock">00:00</div>
+    <button class="tb" id="pause" title="Pause (P)">Pause</button>
+    <button class="tb" id="speed" title="Game speed">1x</button>
+    <button class="tb" id="snd" title="Sound on or off">Sound on</button>
+    <button class="tb" id="help" title="Controls">?</button>
+  </div>
+  <div id="goal" class="hud"><button class="x" id="goalx" aria-label="Hide objectives">✕</button><h4>Objectives</h4><ol id="goals"></ol></div>
+  <div id="msgs" class="hud"></div>
+  <div id="bottom" class="hud">
+    <canvas id="mini" width="480" height="350"></canvas>
+    <div id="sel"></div>
+    <div id="cmd"></div>
+  </div>
+  <div id="tip"></div>
+</div>
+
+<div id="menu" class="screen" style="display:none">
+  <div class="card">
+    <h1>Driftline<span>:</span> Aether Wars</h1>
+    <p class="sub">Mine the moons. Raise your stations. Break the enemy fleet.</p>
+    <div class="facs" id="facs"></div>
+    <div class="row">
+      <div class="pick"><span class="lbl">Opponent</span><div class="seg" id="opp"></div></div>
+      <div class="pick"><span class="lbl">Difficulty</span><div class="seg" id="diff"><button data-d="easy">Easy</button><button data-d="normal" class="on">Normal</button><button data-d="hard">Hard</button></div></div>
+      <button class="go" id="start">Launch skirmish</button>
+    </div>
+    <p class="how"><b>How to win:</b> destroy every enemy station and construction ship. Mining ships gather <b>aether</b> from moons; starbases and habitats grow your <b>crew</b>. Inside the purple <b>Ion Veil</b> at the map's centre, shields stop working.</p>
+    <div class="keys" id="keys"></div>
+  </div>
+</div>
+
+<div id="end" class="screen" style="display:none">
+  <div class="card">
+    <p class="big" id="endT">Victory</p>
+    <p class="sub" id="endS"></p>
+    <table id="endTab"></table>
+    <button class="go" id="again">Play again</button>
+  </div>
+</div>
+<div id="err"></div>
+<script>
+window.addEventListener('error', e => { const el = document.getElementById('err'); if (el) el.textContent += (e.message || e) + '\n'; });
+window.addEventListener('unhandledrejection', e => { const el = document.getElementById('err'); if (el) el.textContent += 'Promise: ' + (e.reason && e.reason.message || e.reason) + '\n'; });
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
