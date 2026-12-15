@@ -2,11 +2,15 @@ import { createSim, step, FACTIONS } from './sim.js';
 import { createView } from './render.js';
 import { createUI, KEY_HELP } from './ui.js';
 import { createAudio } from './audio.js';
+import { createTutorial } from './tutorial.js';
 import { iconFor, PALETTE } from './assets.js';
 
 const $ = id => document.getElementById(id);
 const audio = createAudio();
 let choice = { faction: 'solari', opponent: 'random', difficulty: 'normal' };
+let quality = 'high';
+try { if (localStorage.getItem('driftline-quality') === 'low') quality = 'low'; } catch (e) { /* storage unavailable */ }
+const fxLabel = () => { $('fxq').textContent = quality === 'high' ? 'FX high' : 'FX low'; };
 try { const saved = JSON.parse(localStorage.getItem('driftline-setup') || 'null'); if (saved && FACTIONS[saved.faction]) choice = { ...choice, ...saved };
   if (choice.opponent !== 'random' && !FACTIONS[choice.opponent]) choice.opponent = 'random'; } catch (e) { /* storage unavailable */ }
 
@@ -35,11 +39,30 @@ $('start').onclick = () => {
   $('menu').style.display = 'none';
   launch();
 };
-function launch() {
-  $('load').textContent = 'Charting the system…'; $('load').style.display = 'flex';
-  setTimeout(() => { try { startGame(); } finally { $('load').style.display = 'none'; } }, 40);
+$('tutBtn').onclick = () => {
+  audio.init(); audio.play('ui');
+  try { localStorage.setItem('driftline-setup', JSON.stringify(choice)); } catch (e) { /* ignore */ }
+  $('menu').style.display = 'none'; resetStart();
+  launch({ tutorial: true });
+};
+function launch(opts = {}) {
+  $('load').textContent = opts.tutorial ? 'Preparing the training run…' : 'Charting the system…'; $('load').style.display = 'flex';
+  setTimeout(() => { try { startGame(opts); } finally { $('load').style.display = 'none'; } }, 40);
 }
-$('again').onclick = () => { $('end').style.display = 'none'; $('menu').style.display = 'flex'; renderMenu(); };
+function toMenu() {
+  if (game) { game.destroy(); game = null; }
+  $('end').style.display = 'none'; $('tutEnd').style.display = 'none'; $('tut').style.display = 'none';
+  resetStart(); renderMenu(); $('menu').style.display = 'flex';
+}
+$('again').onclick = toMenu;
+$('tutMenu').onclick = toMenu;
+$('tutPlay').onclick = () => { $('tutEnd').style.display = 'none'; audio.init(); launch(); };
+fxLabel();
+$('fxq').onclick = () => {
+  quality = quality === 'high' ? 'low' : 'high'; fxLabel();
+  try { localStorage.setItem('driftline-quality', quality); } catch (e) { /* ignore */ }
+  if (game) game.view.setQuality(quality);
+};
 $('help').onclick = () => {
   if (!game) return;
   game.paused = true; $('pause').textContent = 'Resume';
@@ -56,7 +79,7 @@ $('pause').onclick = () => game && game.togglePause();
 $('speed').onclick = () => { if (!game) return; game.speed = game.speed === 1 ? 2 : game.speed === 2 ? 3 : 1; $('speed').textContent = game.speed + 'x'; };
 
 // ---------- game ----------
-function startGame() {
+function startGame(opts = {}) {
   if (game) {
     game.destroy();
     const old = $('gl'), fresh = old.cloneNode(false); old.replaceWith(fresh);
@@ -64,15 +87,46 @@ function startGame() {
   // opponent: the faction picked, or a random one other than yours
   const others = Object.keys(FACTIONS).filter(f => f !== choice.faction);
   const ai = FACTIONS[choice.opponent] && choice.opponent !== choice.faction ? choice.opponent : others[Math.floor(Math.random() * others.length)];
-  const sim = createSim({ playerFaction: choice.faction, aiFaction: ai, difficulty: choice.difficulty });
+  const tutorialRun = !!opts.tutorial;
+  const sim = tutorialRun
+    ? createSim({ playerFaction: choice.faction, aiFaction: choice.faction === 'vashkar' ? 'solari' : 'vashkar', difficulty: 'easy', tutorial: true })
+    : createSim({ playerFaction: choice.faction, aiFaction: ai, difficulty: choice.difficulty });
   const me = 0;
   const canvas = $('gl');
-  const view = createView(canvas, sim, me);
+  const view = createView(canvas, sim, me, { quality });
   const g = { sim, view, me, audio, paused: false, speed: 1, alive: true };
+  view.onSlow = () => {
+    if (quality !== 'high') return;
+    quality = 'low'; fxLabel(); view.setQuality('low');
+    try { localStorage.setItem('driftline-quality', 'low'); } catch (e) { /* ignore */ }
+    ui.toast('Switched to lighter effects for smoother play. The FX button switches back.');
+  };
+  // training run: the step panel, camera hints and the finish screen
+  let camGoal = null;
+  if (tutorialRun) {
+    const tut = createTutorial({ sim, view, me });
+    g.tutorial = tut;
+    const showStep = t => {
+      const s = t.step();
+      if (t.finished || !s) { $('tut').style.display = 'none'; return; }
+      $('tut').style.display = '';
+      $('tutN').textContent = `Training · step ${t.index + 1} of ${t.steps.length}`;
+      $('tutT').textContent = s.title; $('tutX').textContent = s.text;
+      $('tutNext').style.display = s.info ? '' : 'none';
+      $('tutSkip').style.display = s.info ? 'none' : '';
+      if (s.look) { const p = s.look(); camGoal = { x: p.x, z: p.z }; }
+      if (t.index > 0) audio.play('built');
+    };
+    tut.onChange(showStep);
+    $('tutNext').onclick = () => { audio.play('ui'); tut.next(); };
+    $('tutSkip').onclick = () => { audio.play('ui'); tut.next(); };
+    $('tutExit').onclick = () => { audio.play('ui'); toMenu(); };
+    showStep(tut);
+  } else $('tut').style.display = 'none';
   g.togglePause = () => { g.paused = !g.paused; $('pause').textContent = g.paused ? 'Resume' : 'Pause'; if (g.paused) ui.toast('Paused'); };
   const ui = createUI(g);
   document.documentElement.style.setProperty('--acc', FACTIONS[choice.faction].color);
-  $('goal').style.display = '';
+  $('goal').style.display = tutorialRun ? 'none' : '';
   $('pause').textContent = 'Pause'; $('speed').textContent = '1x';
 
   const sound = (kind, x, z) => {
@@ -99,13 +153,27 @@ function startGame() {
       if (n >= 12) acc = 0;
     }
     view.alpha = g.paused ? 1 : acc / STEP;
+    if (g.tutorial && !g.paused) {
+      g.tutorial.update(dt);
+      const pr = g.tutorial.progress();
+      $('tutP').style.width = ((pr ?? 0) * 100).toFixed(0) + '%';
+      $('tutBar').style.display = pr === null ? 'none' : '';
+    }
+    if (camGoal) {
+      const k = Math.min(1, dt * 2.5);
+      view.cam.x += (camGoal.x - view.cam.x) * k; view.cam.z += (camGoal.z - view.cam.z) * k;
+      if (Math.hypot(camGoal.x - view.cam.x, camGoal.z - view.cam.z) < 30) camGoal = null;
+    }
     ui.frame(dt);
     view.frame(dt);
-    if (sim.over && !endShown) { endShown = true; setTimeout(() => showEnd(sim, me), 2500); }
+    if (sim.over && !endShown) {
+      endShown = true;
+      setTimeout(() => { if (!g.alive) return; if (g.tutorial && sim.winner === me) { $('tut').style.display = 'none'; $('tutEnd').style.display = 'flex'; audio.play('built'); } else showEnd(sim, me); }, 2500);
+    }
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
-  g.destroy = () => { g.alive = false; ui.destroy(); window.removeEventListener('resize', onResize); view.renderer.dispose(); try { view.renderer.forceContextLoss && view.renderer.forceContextLoss(); } catch (e) { /* ignore */ } };
+  g.destroy = () => { g.alive = false; ui.destroy(); window.removeEventListener('resize', onResize); view.dispose(); try { view.renderer.forceContextLoss && view.renderer.forceContextLoss(); } catch (e) { /* ignore */ } };
   game = g;
   window.__game = g;
 }

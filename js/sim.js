@@ -1,11 +1,46 @@
 // Driftline: Aether Wars — game simulation (no rendering, runs in node for tests)
 
-export const MAP_W = 4400, MAP_H = 3200;
+export const MAP_W = 4800, MAP_H = 3400;
 export const HW = MAP_W / 2, HH = MAP_H / 2;
 export const FOG_CELL = 50;
 export const FOG_COLS = MAP_W / FOG_CELL, FOG_ROWS = MAP_H / FOG_CELL;
-export const VEIL = { x: 0, z: 0, r: 430 };
+export const VEIL = { x: 0, z: 0, r: 420 };
 export const CREW_CAP = 400;
+
+// ---------- the Driftline system map ----------
+// Player 0 starts bottom-left, player 1 top-right. Everything listed for player 0's half is mirrored
+// through the centre (x, z) -> (-x, -z), so both sides get exactly the same layout.
+const HALF = {
+  start: { x: -1800, z: 1100 },
+  // planets are solid: ships fly around them and nothing can be built on them
+  planets: [
+    { x: -2090, z: 1450, r: 150, look: 'ocean' },          // home world behind each starbase
+    { x: -1850, z: -760, r: 125, look: 'ice', ring: true }, // the flank cluster
+    { x: -470, z: 1330, r: 105, look: 'lava' }              // the southern cluster
+  ],
+  // [x, z, radius, aether]
+  moons: [
+    [-1400, 1430, 60, 9000], [-2130, 640, 58, 9000], [-1330, 760, 52, 7000],      // home moons
+    [-1500, -1060, 64, 11000], [-2150, -1260, 62, 11000], [-1480, -500, 56, 9000], // flank cluster
+    [-840, 1290, 62, 10000], [-150, 1050, 58, 9000], [-90, 1480, 54, 8000],       // southern cluster
+    [-380, 560, 84, 16000],                                                        // rich moon on the Ion Veil's edge
+    [-950, -950, 72, 14000]                                                        // hidden moon inside a dust cloud
+  ],
+  // asteroid fields: ships slow to 55% inside, and nothing can be built in them
+  fields: [{ x: -1000, z: 300, r: 260 }, { x: -200, z: -1250, r: 270 }],
+  // dust clouds: ships inside see only 55% as far
+  dust: [{ x: -950, z: -720, r: 330, c1: '#ff7a4d', c2: '#7a2d6b' }]
+};
+function mirror(o) { return { ...o, x: -o.x, z: -o.z }; }
+export const MAP = {
+  starts: [HALF.start, mirror(HALF.start)],
+  planets: [...HALF.planets, ...HALF.planets.map(mirror)].map(p => ({ ...p, cr: Math.round(p.r * 0.9) })),
+  moons: [...HALF.moons, ...HALF.moons.map(([x, z, r, a]) => [-x, -z, r, a])],
+  fields: [...HALF.fields, ...HALF.fields.map(mirror)],
+  dust: [...HALF.dust, ...HALF.dust.map(mirror)]
+};
+export const inField = (x, z) => MAP.fields.some(f => dist2(x, z, f.x, f.z) < f.r * f.r);
+export const inDust = (x, z) => MAP.dust.some(f => dist2(x, z, f.x, f.z) < f.r * f.r);
 
 export const FACTIONS = {
   solari: {
@@ -94,22 +129,19 @@ export function createSim(opts = {}) {
   const diff = DIFF[opts.difficulty || 'normal'];
   sim.diff = diff;
 
-  // moons (player half, mirrored for the AI)
-  const moonDefs = [
-    [-1250, 1300, 62, 8000], [-1780, 620, 58, 8000], [-480, 1120, 70, 10000],
-    [-1150, -420, 74, 12000], [-390, 360, 84, 16000]
-  ];
-  for (const [x, z, r, a] of moonDefs) {
-    for (const s of [1, -1]) {
-      sim.moons.push({ id: sim.nextId++, kind: 'moon', x: x * s, z: z * s, r, aether: a, max: a, seed: Math.random() });
-    }
+  sim.tutorial = !!opts.tutorial;
+  sim.buildRate = opts.tutorial ? 2.5 : 1; // training builds run faster
+  sim.planets = MAP.planets.map(p => ({ ...p }));
+  for (const [x, z, r, a] of MAP.moons) {
+    sim.moons.push({ id: sim.nextId++, kind: 'moon', x, z, r, aether: a, max: a, seed: Math.random() });
   }
   for (const m of sim.moons) sim.byId.set(m.id, m);
 
-  const starts = [{ x: -1650, z: 1150 }, { x: 1650, z: -1150 }];
+  const starts = MAP.starts;
   sim.starts = starts;
   for (let s = 0; s < 2; s++) {
     const p = starts[s], dir = s === 0 ? 1 : -1;
+    if (sim.tutorial && s === 1) { spawnTutorialOutpost(sim); continue; }
     spawn(sim, 'starbase', s, p.x, p.z, { built: true });
     spawn(sim, 'constructor', s, p.x + 130 * dir, p.z - 40 * dir);
     const h1 = spawn(sim, 'harvester', s, p.x + 90 * dir, p.z + 100 * dir);
@@ -117,8 +149,9 @@ export function createSim(opts = {}) {
     autoMine(sim, h1); autoMine(sim, h2);
     spawn(sim, 'lancer', s, p.x + 200 * dir, p.z - 120 * dir);
     spawn(sim, 'lancer', s, p.x + 230 * dir, p.z - 70 * dir);
-    if (sim.sides[s].isAI) sim.sides[s].ai = newAI(sim, s);
+    if (sim.sides[s].isAI && !sim.tutorial) sim.sides[s].ai = newAI(sim, s);
   }
+  if (sim.tutorial) { sim.sides[0].aether = 5000; sim.sides[0].crew = 120; }
   updateFog(sim);
   return sim;
 }
@@ -137,6 +170,13 @@ export function spawn(sim, type, side, x, z, extra = {}) {
   if (!e.built) { e.hp = maxHp * 0.1; e.sh = 0; }
   sim.entities.push(e); sim.byId.set(e.id, e);
   return e;
+}
+
+// training run: a small, passive enemy outpost on the flank cluster, no starbase and no AI
+export const TUTORIAL_OUTPOST = { refinery: { x: -1720, z: -1010 }, turret: { x: -1560, z: -820 } };
+function spawnTutorialOutpost(sim) {
+  spawn(sim, 'refinery', 1, TUTORIAL_OUTPOST.refinery.x, TUTORIAL_OUTPOST.refinery.z, { built: true });
+  spawn(sim, 'turret', 1, TUTORIAL_OUTPOST.turret.x, TUTORIAL_OUTPOST.turret.z, { built: true });
 }
 
 // ---------- commands (used by UI and AI) ----------
@@ -188,6 +228,8 @@ export function placementOK(sim, type, x, z, ignoreId) {
   if (x < -HW + r + 40 || x > HW - r - 40 || z < -HH + r + 40 || z > HH - r - 40) return false;
   if (dist2(x, z, VEIL.x, VEIL.z) < (VEIL.r + r) ** 2) return false;
   for (const m of sim.moons) if (dist2(x, z, m.x, m.z) < (m.r + r + 35) ** 2) return false;
+  for (const p of sim.planets) if (dist2(x, z, p.x, p.z) < (p.cr + r + 40) ** 2) return false;
+  for (const f of MAP.fields) if (dist2(x, z, f.x, f.z) < (f.r + r * 0.5) ** 2) return false;
   for (const e of sim.entities) {
     if (e.dead || e.kind !== 'station' || e.id === ignoreId) continue;
     if (dist2(x, z, e.x, e.z) < (e.def.r + r + 25) ** 2) return false;
@@ -382,6 +424,7 @@ function kill(sim, t, bySide) {
 // ---------- main step ----------
 export function step(sim, dt) {
   if (sim.over) return;
+  CUR = sim;
   sim.time += dt;
   const ents = sim.entities;
 
@@ -432,7 +475,7 @@ function stepStation(sim, st, dt) {
   const sd = sim.sides[st.side];
   const q = st.queue[0];
   if (q) {
-    q.t += dt;
+    q.t += dt * (sim.buildRate || 1);
     if (q.t >= q.time) {
       st.queue.shift();
       if (q.research) {
@@ -517,12 +560,46 @@ function stepProjectiles(sim, dt) {
   sim.projectiles = sim.projectiles.filter(p => p.life > 0);
 }
 
+// steer around planets and moons that sit between a ship and where it is going
+let CUR = null; // the sim being stepped (set in step)
+function avoidAngle(u, tx, tz, desired) {
+  if (!CUR) return desired;
+  const dx = tx - u.x, dz = tz - u.z, D = Math.hypot(dx, dz);
+  if (D < 1) return desired;
+  const nx = dx / D, nz = dz / D;
+  let best = null, bestAlong = Infinity;
+  const check = (ox, oz, or) => {
+    if (dist2(tx, tz, ox, oz) < (or + 70) ** 2) return; // heading to this body (mining a moon, say)
+    const R = or + u.def.r + 14;
+    const wx = ox - u.x, wz = oz - u.z;
+    const along = wx * nx + wz * nz;
+    if (along < -R * 0.3 || along > D + R || along > R + 320) return;
+    const lat = Math.abs(wx * nz - wz * nx);
+    if (lat >= R) return;
+    if (along < bestAlong) { bestAlong = along; best = { wx, wz, R }; }
+  };
+  for (const p of CUR.planets) check(p.x, p.z, p.cr);
+  for (const m of CUR.moons) check(m.x, m.z, m.r);
+  if (!best) return desired;
+  const w = Math.hypot(best.wx, best.wz), toC = Math.atan2(best.wz, best.wx);
+  const off = w > best.R ? Math.asin(Math.min(1, best.R / w)) : Math.PI / 2 + 0.25;
+  const a1 = toC + off, a2 = toC - off;
+  const diff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return Math.abs(d); };
+  // keep turning the same way around a body so ships do not dither on the far side
+  if (u.avoidSide && u.avoidT > (CUR.time - 1)) return u.avoidSide > 0 ? a1 : a2;
+  const pickA = diff(a1, desired) <= diff(a2, desired);
+  u.avoidSide = pickA ? 1 : -1; u.avoidT = CUR.time;
+  return pickA ? a1 : a2;
+}
+export function terrainSpeed(x, z) { return inField(x, z) ? 0.55 : 1; }
+
 function moveToward(u, tx, tz, dt, arriveDist = 8) {
   const dx = tx - u.x, dz = tz - u.z, d = Math.hypot(dx, dz);
-  const sp = u.def.speed;
+  const sp = u.def.speed * terrainSpeed(u.x, u.z);
   if (d < arriveDist) { u.vx *= 0.8; u.vz *= 0.8; return true; }
   const slow = Math.min(1, d / 120);
-  const desiredAng = Math.atan2(dz, dx);
+  const desiredAng = avoidAngle(u, tx, tz, Math.atan2(dz, dx));
+  if (u.avoidT !== undefined && u.avoidT < (CUR ? CUR.time : 0) - 1) u.avoidSide = 0;
   // turn toward
   let da = desiredAng - u.rot;
   while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
@@ -542,6 +619,9 @@ function faceToward(u, tx, tz, dt) {
 }
 
 function stepShip(sim, u, dt) {
+  // how far the ship really moved last step (after being jostled), used to spot crowding
+  if (u.sx !== undefined) u.lastSpeed = Math.hypot(u.x - u.sx, u.z - u.sz) / dt;
+  u.sx = u.x; u.sz = u.z;
   const o = u.order;
   const def = u.def;
   let moving = false;
@@ -551,7 +631,7 @@ function stepShip(sim, u, dt) {
   if (def.role === 'build') { stepBuilder(sim, u, dt); integrate(u, dt); return; }
 
   if (o && o.type === 'move') {
-    if (moveToward(u, o.x, o.z, dt, 12)) { u.order = null; u.guard = { x: u.x, z: u.z }; } else moving = true;
+    if (moveToward(u, o.x, o.z, dt, 12) || crowded(u, o, dt)) { u.order = null; u.guard = { x: u.x, z: u.z }; } else moving = true;
   } else if (o && o.type === 'attack') {
     const t = sim.byId.get(o.target);
     if (!t || t.dead || !visibleTo(sim, t, u.side)) { u.order = null; u.guard = { x: u.x, z: u.z }; }
@@ -568,7 +648,7 @@ function stepShip(sim, u, dt) {
       const range = maxRange(def) * 0.8 + t.def.r;
       if (dist(u, t) > range) { moveToward(u, t.x, t.z, dt, 0); moving = true; }
       else { u.vx *= 0.9; u.vz *= 0.9; faceToward(u, t.x, t.z, dt); }
-    } else if (moveToward(u, o.x, o.z, dt, 12)) { u.order = null; u.guard = { x: u.x, z: u.z }; } else moving = true;
+    } else if (moveToward(u, o.x, o.z, dt, 12) || crowded(u, o, dt)) { u.order = null; u.guard = { x: u.x, z: u.z }; } else moving = true;
   } else {
     // idle: stance behaviour
     if (u.stance === 'aggressive') {
@@ -593,6 +673,14 @@ function stepShip(sim, u, dt) {
   integrate(u, dt);
 }
 
+// a ship that is close to its destination but boxed in by other ships counts as arrived
+function crowded(u, o, dt) {
+  const near = dist2(u.x, u.z, o.x, o.z) < 110 * 110;
+  const actual = u.lastSpeed === undefined ? 1e9 : u.lastSpeed;
+  if (near && actual < u.def.speed * 0.25) u.crowdT = (u.crowdT || 0) + dt; else u.crowdT = 0;
+  return u.crowdT > 1.5;
+}
+
 function integrate(u, dt) {
   u.x = clamp(u.x + u.vx * dt, -HW + 20, HW - 20);
   u.z = clamp(u.z + u.vz * dt, -HH + 20, HH - 20);
@@ -601,7 +689,7 @@ function integrate(u, dt) {
 function stepMiner(sim, u, dt) {
   const o = u.order;
   if (!o) { u.vx *= 0.9; u.vz *= 0.9; return; }
-  if (o.type === 'move') { if (moveToward(u, o.x, o.z, dt, 12)) u.order = null; return; }
+  if (o.type === 'move') { if (moveToward(u, o.x, o.z, dt, 12) || crowded(u, o, dt)) u.order = null; return; }
   if (o.type !== 'mine') { u.order = null; return; }
   let m = sim.byId.get(o.moon);
   if (!m || m.aether <= 0) {
@@ -645,7 +733,7 @@ function stepBuilder(sim, u, dt) {
   const o = u.order;
   u.building = false;
   if (!o) { u.vx *= 0.9; u.vz *= 0.9; return; }
-  if (o.type === 'move') { if (moveToward(u, o.x, o.z, dt, 12)) u.order = null; return; }
+  if (o.type === 'move') { if (moveToward(u, o.x, o.z, dt, 12) || crowded(u, o, dt)) u.order = null; return; }
   if (o.type !== 'build') { u.order = null; return; }
   const def = TYPES[o.btype];
   let site = o.site ? sim.byId.get(o.site) : null;
@@ -662,7 +750,7 @@ function stepBuilder(sim, u, dt) {
   }
   faceToward(u, site.x, site.z, dt);
   u.building = true;
-  const inc = dt / def.time;
+  const inc = (dt * (sim.buildRate || 1)) / def.time;
   site.progress = Math.min(1, site.progress + inc);
   site.hp = Math.min(site.maxHp, site.hp + site.maxHp * 0.9 * inc);
   if (site.progress >= 1) {
@@ -680,7 +768,7 @@ function separate(sim, dt) {
     const a = ships[i];
     for (let j = i + 1; j < ships.length; j++) {
       const b = ships[j];
-      if (a.def.role === 'mine' || b.def.role === 'mine') continue; // mining ships pass through other ships
+      if (a.def.role || b.def.role) continue; // mining and construction ships pass through other ships
       const min = a.def.r + b.def.r + 6;
       const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz;
       if (d2 < min * min && d2 > 0.0001) {
@@ -692,6 +780,7 @@ function separate(sim, dt) {
     }
     // obstacles
     for (const m of sim.moons) pushOut(a, m.x, m.z, m.r + a.def.r);
+    for (const p of sim.planets) pushOut(a, p.x, p.z, p.cr + a.def.r);
     for (const s of sim.entities) if (s.kind === 'station' && !s.dead) pushOut(a, s.x, s.z, s.def.r + a.def.r - 4);
   }
 }
@@ -709,7 +798,7 @@ export function updateFog(sim) {
     sd.vis.fill(0);
     for (const e of sim.entities) {
       if (e.dead || e.side !== sd.i) continue;
-      const r = e.built ? e.def.sight : e.def.r + 120;
+      const r = (e.built ? e.def.sight : e.def.r + 120) * (inDust(e.x, e.z) ? 0.55 : 1);
       const c0 = Math.floor((e.x - r + HW) / FOG_CELL), c1 = Math.floor((e.x + r + HW) / FOG_CELL);
       const r0 = Math.floor((e.z - r + HH) / FOG_CELL), r1 = Math.floor((e.z + r + HH) / FOG_CELL);
       const rr = r * r;
@@ -719,6 +808,13 @@ export function updateFog(sim) {
           const wx = -HW + (cx + 0.5) * FOG_CELL;
           if ((wx - e.x) ** 2 + (wz - e.z) ** 2 <= rr) { const k = cz * FOG_COLS + cx; sd.vis[k] = 1; sd.explored[k] = 1; }
         }
+      }
+    }
+    for (const rv of sim.reveals || []) { // places a side can see without ships there (training run)
+      if (rv.side !== sd.i) continue;
+      for (let cz = 0; cz < FOG_ROWS; cz++) for (let cx = 0; cx < FOG_COLS; cx++) {
+        const wx = -HW + (cx + 0.5) * FOG_CELL, wz = -HH + (cz + 0.5) * FOG_CELL;
+        if ((wx - rv.x) ** 2 + (wz - rv.z) ** 2 <= rv.r * rv.r) { const k = cz * FOG_COLS + cx; sd.vis[k] = 1; sd.explored[k] = 1; }
       }
     }
     for (const e of sim.entities) if (e.side !== sd.i && sd.vis[cellOf(e.x, e.z)]) e.everSeen[sd.i] = true;

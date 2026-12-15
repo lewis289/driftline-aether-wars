@@ -122,6 +122,142 @@ export function skyTexture() {
   });
 }
 
+// procedural planet surfaces: returns { map, emissiveMap? }
+const planetCache = new Map();
+export function planetTextures(look, seed = 7, w = 512) {
+  const key = look + seed + w;
+  if (planetCache.has(key)) return planetCache.get(key);
+  const h = w / 2, noise = makeNoise(seed), n2 = makeNoise(seed + 101);
+  const ramp = (stops, t) => { // stops: [[t, '#hex'], ...]
+    t = Math.max(0, Math.min(1, t));
+    for (let i = 1; i < stops.length; i++) if (t <= stops[i][0]) {
+      const [t0, c0] = stops[i - 1], [t1, c1] = stops[i], k = (t - t0) / (t1 - t0 || 1);
+      const A = new THREE.Color(c0), B = new THREE.Color(c1);
+      return [A.r + (B.r - A.r) * k, A.g + (B.g - A.g) * k, A.b + (B.b - A.b) * k];
+    }
+    const c = new THREE.Color(stops[stops.length - 1][1]); return [c.r, c.g, c.b];
+  };
+  let glow = null;
+  const map = canvasTex(w, h, (g) => {
+    const img = g.createImageData(w, h), d = img.data;
+    const gimg = look === 'lava' ? g.createImageData(w, h) : null;
+    const sx = w / 512;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4, lat = Math.abs(y / h - 0.5) * 2;
+      let c;
+      if (look === 'gas') {
+        const warp = noise(x / (120 * sx), y / (60 * sx), 5) * 3;
+        const b = (y / h) * 7 + warp + noise(x / (400 * sx), y / (25 * sx), 3) * 1.5;
+        c = ramp([[0, '#2c1d4a'], [0.25, '#7a3d6b'], [0.5, '#d9825b'], [0.7, '#f3c98b'], [0.85, '#a6587a'], [1, '#2c1d4a']], (b % 1 + 1) % 1);
+      } else if (look === 'ocean') {
+        const n = noise(x / (60 * sx), y / (60 * sx), 6), cl = n2(x / (35 * sx), y / (22 * sx), 5);
+        c = n > 0.53 ? ramp([[0, '#3d6b3a'], [0.5, '#8a8f55'], [1, '#c9b48a']], (n - 0.53) * 5) : ramp([[0, '#06183a'], [1, '#1d5fa0']], n / 0.53);
+        if (lat > 0.82) c = ramp([[0, '#c9dcef'], [1, '#ffffff']], (lat - 0.82) * 5);
+        const cloud = Math.max(0, (cl - 0.52) * 3.2);
+        c = c.map(v => v + (1 - v) * Math.min(0.85, cloud));
+      } else if (look === 'ice') {
+        const n = noise(x / (70 * sx), y / (45 * sx), 6), cr = Math.abs(n2(x / (18 * sx), y / (18 * sx), 4) - 0.5);
+        c = ramp([[0, '#5d86a8'], [0.45, '#a9d4ea'], [1, '#f2fbff']], n * 1.2);
+        if (cr < 0.025) c = c.map(v => v * 0.6);
+      } else { // lava
+        const n = noise(x / (55 * sx), y / (55 * sx), 6), cr = Math.abs(n2(x / (24 * sx), y / (24 * sx), 5) - 0.5);
+        c = ramp([[0, '#1a1210'], [0.6, '#3b2a24'], [1, '#6a4a3a']], n);
+        const hot = cr < 0.04 ? 1 - cr / 0.04 : 0;
+        const gi = i; gimg.data[gi] = 255 * hot; gimg.data[gi + 1] = 110 * hot * hot; gimg.data[gi + 2] = 20 * hot; gimg.data[gi + 3] = 255;
+      }
+      d[i] = c[0] * 255; d[i + 1] = c[1] * 255; d[i + 2] = c[2] * 255; d[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    if (gimg) glow = canvasTex(w, h, (g2) => g2.putImageData(gimg, 0, 0));
+  });
+  const out = { map, emissiveMap: glow };
+  planetCache.set(key, out);
+  return out;
+}
+
+// banded, semi-transparent planetary ring (u runs from inner to outer edge)
+export function planetRingTexture(seed = 3, tint = '#d9c7a8') {
+  const rnd = mulberry(seed), T = new THREE.Color(tint);
+  return canvasTex(512, 8, (g, w, h) => {
+    for (let x = 0; x < w; x++) {
+      const t = x / w, band = 0.5 + 0.5 * Math.sin(t * 60 + rnd() * 0.6) * Math.sin(t * 17);
+      const edge = Math.min(1, t * 8, (1 - t) * 6);
+      const a = Math.max(0, band * 0.8 * edge * (t > 0.55 && t < 0.6 ? 0.15 : 1));
+      g.fillStyle = `rgba(${T.r * 255 * (0.7 + band * 0.3)},${T.g * 255 * (0.7 + band * 0.3)},${T.b * 255},${a})`;
+      g.fillRect(x, 0, 1, h);
+    }
+  });
+}
+
+// soft, lumpy puff for smoke
+export function smokeTexture() {
+  const noise = makeNoise(5);
+  return canvasTex(128, 128, (g, w, h) => {
+    const img = g.createImageData(w, h), d = img.data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const nx = x / w - 0.5, ny = y / h - 0.5, r = Math.sqrt(nx * nx + ny * ny) * 2;
+      const a = Math.max(0, 1 - r) ** 1.5 * (0.55 + 0.6 * noise(x / 14, y / 14, 4));
+      const i = (y * w + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = Math.min(255, a * 255);
+    }
+    g.putImageData(img, 0, 0);
+  }, false);
+}
+
+// lumpy rock: a jittered icosphere, shared by every asteroid
+export function rockGeometry(seed = 9) {
+  const rnd = mulberry(seed);
+  const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, v = new THREE.Vector3();
+  const seen = new Map();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const k = v.x.toFixed(3) + v.y.toFixed(3) + v.z.toFixed(3);
+    if (!seen.has(k)) seen.set(k, 0.72 + rnd() * 0.5);
+    v.multiplyScalar(seen.get(k)); p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+// the distant sky: nebulae, a galactic band and stars, drawn once into a cube map
+export function skyMaterial() {
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false,
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec3 vDir;
+      float hash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float vnoise(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(hash(i), hash(i + vec3(1.0, 0.0, 0.0)), f.x), mix(hash(i + vec3(0.0, 1.0, 0.0)), hash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+                   mix(mix(hash(i + vec3(0.0, 0.0, 1.0)), hash(i + vec3(1.0, 0.0, 1.0)), f.x), mix(hash(i + vec3(0.0, 1.0, 1.0)), hash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z); }
+      float fbm(vec3 p){ float s = 0.0; float a = 0.5; for (int i = 0; i < 6; i++) { s += a * vnoise(p); p = p * 2.03 + vec3(1.7, 9.2, 3.1); a *= 0.5; } return s; }
+      float stars(vec3 d, float scale, float thresh, float size){
+        vec3 sp = d * scale; vec3 id = floor(sp); vec3 f = fract(sp) - 0.5;
+        float h = hash(id + 0.37);
+        if (h < thresh) return 0.0;
+        vec3 off = vec3(hash(id + 1.3), hash(id + 2.7), hash(id + 4.1)) - 0.5;
+        float dd = length(f - off * 0.5);
+        return (1.0 - smoothstep(0.0, size, dd)) * (0.4 + 0.6 * (h - thresh) / (1.0 - thresh));
+      }
+      void main(){
+        vec3 d = normalize(vDir);
+        float band = exp(-pow(dot(d, normalize(vec3(1.0, 0.12, 0.25))) * 2.2, 2.0));
+        float n1 = fbm(d * 2.1 + vec3(3.0));
+        float n2 = fbm(d * 4.3 + vec3(5.0) + n1 * 1.6);
+        float n3 = fbm(d * 9.0 + vec3(11.0));
+        vec3 c = vec3(0.003, 0.004, 0.012);
+        float neb = smoothstep(0.40, 0.82, n2) * (0.35 + 0.9 * band);
+        vec3 cA = vec3(0.30, 0.07, 0.50), cB = vec3(0.03, 0.28, 0.55), cC = vec3(0.85, 0.28, 0.18);
+        c += mix(cA, cB, smoothstep(0.35, 0.65, n1)) * neb * 0.55;
+        c += cC * smoothstep(0.55, 0.9, n2 * (0.6 + n1)) * 0.35 * band;
+        c += vec3(0.25, 0.22, 0.30) * band * 0.05 * (0.5 + n3);
+        c *= 1.0 - 0.65 * smoothstep(0.48, 0.70, n3) * band;
+        float s = stars(d, 110.0, 0.93, 0.28) * 1.2 + stars(d, 55.0, 0.975, 0.22) * 3.5 + stars(d, 240.0, 0.9, 0.35) * 0.45 * (0.4 + band);
+        vec3 sc = mix(vec3(0.7, 0.8, 1.0), vec3(1.0, 0.85, 0.7), hash(floor(d * 110.0)));
+        c += sc * s;
+        gl_FragColor = vec4(c, 1.0);
+      }`
+  });
+}
+
 // ---------- faction palettes ----------
 export const PALETTE = {
   solari: { hull: '#c9d2de', dark: '#59677a', trim: '#3fe0c8', engine: '#ffcf5a', beam: '#7ff7e6', torp: '#ffd36b', shield: '#5fe8ff' },

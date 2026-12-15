@@ -10,10 +10,25 @@ textures, effects are particles and shaders, sounds are WebAudio synths.
 ## Files
 - `js/sim.js` – game rules, units, economy, combat, fog of war and the enemy AI. Pure JS, runs in Node for tests.
 - `js/assets.js` – procedural textures, ship and station meshes, HUD icons.
-- `js/render.js` – three.js scene, camera, effects, fog plane.
+- `js/render.js` – three.js scene: sky baked once into a cube map, distant planets, nebulae, in-play planets and asteroid fields,
+  effects (beams, trails, explosions with smoke, debris and light flashes, shield ripples), fog plane, and a small bloom pipeline.
+  The FX button switches between high and low effects; the game drops to low by itself if the first seconds run slowly.
+- `js/tutorial.js` – the Training run: 15 interactive steps that wait for the player to do each thing (Node-testable).
 - `js/ui.js` – HUD, selection, orders, hotkeys, minimap, overlays.
 - `js/audio.js` – synthesised sound effects.
-- `js/main.js` – menu, game loop (fixed 30 Hz simulation with interpolated rendering), end screen.
+- `js/main.js` – menu, game loop (fixed 30 Hz simulation with interpolated rendering), tutorial panel, end screens.
+- `tests/` – `node tests/layout.test.mjs`, `node tests/tutorial.test.mjs`, `node tests/skirmish.test.mjs [games]`.
+
+## The map
+A 4800 × 3400 system, point-symmetric so both starts are equal. Each side has a home cluster of three moons, a richer flank
+cluster behind a ringed ice world, and a contested southern cluster; a rich moon and a hidden moon sit closer to the middle.
+Planets are solid and ships steer around them. Asteroid fields slow ships to 55%. The dust clouds cut sight range by 45%.
+The Ion Veil sits in the centre.
+
+## Training run
+Pick **Training run** on the start screen. It teaches the camera, selecting ships and groups, orders, mining, building a
+shipyard, training warships, frigate abilities, shields and terrain, and ends with destroying a small enemy outpost.
+Construction is faster in training, every step can be skipped, and you can exit at any time.
 
 ## Rules in brief
 - Aether is mined from moons by mining ships and delivered to a starbase or refinery.
@@ -34,4 +49,4 @@ textures, effects are particles and shaders, sounds are WebAudio synths.
 Live on GitHub Pages: https://lewis289.github.io/driftline-aether-wars/
 
 Controls: left-click or drag to select, right-click to move, attack or mine, Q for the selected ships' ability,
-and the build and production hotkeys shown on the start screen.
+and the build and production hotkeys shown on the start screen. New players can start with the Training run.

@@ -1,5 +1,5 @@
 // HUD, input, minimap, overlays
-import { TYPES, FACTIONS, ABILITIES, RESEARCH, BUILDABLE, MAP_W, MAP_H, HW, HH, FOG_COLS, FOG_ROWS, VEIL,
+import { TYPES, FACTIONS, ABILITIES, RESEARCH, BUILDABLE, MAP, MAP_W, MAP_H, HW, HH, FOG_COLS, FOG_ROWS, VEIL,
   enqueue, cancelQueue, orderMove, orderAttack, orderMine, orderHelp, orderStop, orderBuild, placementOK, useAbility,
   abilityOf, visibleTo, displayName, hasBuilt, canAfford, autoMine } from './sim.js';
 import { iconFor, PALETTE } from './assets.js';
@@ -250,7 +250,7 @@ export function createUI(ctx) {
       d.innerHTML = `<span class="k">${esc(b.key || '')}</span><img alt="" src="${b.img}"><span>${esc(b.label)}</span>` + (b.cd ? `<span class="cd" style="transform:scaleY(${b.cd.toFixed(2)})"></span>` : '');
       d.onclick = (ev) => { ev.stopPropagation(); b.act(); audio.play('ui'); };
       d.onmouseenter = () => showTip(d, b); d.onmouseleave = hideTip;
-      d.setAttribute('aria-label', b.label);
+      d.setAttribute('aria-label', b.label); d.dataset.id = b.id;
       el.appendChild(d);
     }
     el._btns = btns;
@@ -368,12 +368,32 @@ export function createUI(ctx) {
   const mw = mini.width, mh = mini.height;
   const toMini = (x, z) => [((x + HW) / MAP_W) * mw, ((z + HH) / MAP_H) * mh];
   const fromMini = (ev) => { const r = mini.getBoundingClientRect(); return { x: ((ev.clientX - r.left) / r.width) * MAP_W - HW, z: ((ev.clientY - r.top) / r.height) * MAP_H - HH }; };
+  // terrain never changes, so draw it once: veil, dust clouds, asteroid fields and planets
+  const terrain = document.createElement('canvas'); terrain.width = mw; terrain.height = mh;
+  {
+    const tg = terrain.getContext('2d'), k = mw / MAP_W;
+    const bg = tg.createRadialGradient(mw / 2, mh / 2, 10, mw / 2, mh / 2, mw * 0.7);
+    bg.addColorStop(0, '#0d1030'); bg.addColorStop(1, '#050814'); tg.fillStyle = bg; tg.fillRect(0, 0, mw, mh);
+    const blob = (x, z, r, c) => { const [px, pz] = toMini(x, z), g = tg.createRadialGradient(px, pz, 0, px, pz, r * k); g.addColorStop(0, c); g.addColorStop(1, 'rgba(0,0,0,0)'); tg.fillStyle = g; tg.beginPath(); tg.arc(px, pz, r * k, 0, 7); tg.fill(); };
+    blob(VEIL.x, VEIL.z, VEIL.r * 1.15, 'rgba(160,90,255,.55)');
+    for (const d of MAP.dust) blob(d.x, d.z, d.r * 1.1, d.c1 + '88');
+    for (const f of MAP.fields) {
+      const [px, pz] = toMini(f.x, f.z);
+      tg.fillStyle = 'rgba(190,150,110,.14)'; tg.beginPath(); tg.arc(px, pz, f.r * k, 0, 7); tg.fill();
+      tg.fillStyle = 'rgba(200,170,140,.55)';
+      for (let i = 0; i < 40; i++) { const a = i * 2.39996, rr = Math.sqrt((i + 0.5) / 40) * f.r * k * 0.95; tg.fillRect(px + Math.cos(a) * rr, pz + Math.sin(a) * rr, 1.6, 1.6); }
+    }
+    for (const p of sim.planets) {
+      const [px, pz] = toMini(p.x, p.z), r = p.r * k;
+      const c = { ocean: ['#7fc4ff', '#1d4f9a'], ice: ['#e8fbff', '#6aa8c8'], lava: ['#ffb070', '#7a2a1a'] }[p.look] || ['#c9b8ff', '#4a3a8a'];
+      const g = tg.createRadialGradient(px - r * 0.35, pz - r * 0.35, r * 0.1, px, pz, r); g.addColorStop(0, c[0]); g.addColorStop(1, c[1]);
+      tg.fillStyle = g; tg.beginPath(); tg.arc(px, pz, r, 0, 7); tg.fill();
+      if (p.ring) { tg.strokeStyle = 'rgba(220,235,255,.5)'; tg.lineWidth = 1.2; tg.beginPath(); tg.ellipse(px, pz, r * 1.8, r * 0.6, -0.3, 0, 7); tg.stroke(); }
+    }
+  }
   function drawMini() {
     const sd = sim.sides[me];
-    mg.fillStyle = '#060a16'; mg.fillRect(0, 0, mw, mh);
-    // veil + moons
-    let [vx, vz] = toMini(VEIL.x, VEIL.z);
-    mg.fillStyle = 'rgba(150,80,255,.35)'; mg.beginPath(); mg.arc(vx, vz, (VEIL.r / MAP_W) * mw, 0, 7); mg.fill();
+    mg.drawImage(terrain, 0, 0);
     for (const m of sim.moons) {
       if (!sd.explored[cellIdx(m.x, m.z)]) continue;
       const [x, z] = toMini(m.x, m.z); mg.fillStyle = m.aether > 0 ? '#5fe8ff' : '#55606f';
@@ -448,11 +468,52 @@ export function createUI(ctx) {
       const x = Math.min(drag.x0, mouse.x) - r.left, y = Math.min(drag.y0, mouse.y) - r.top, ww = Math.abs(mouse.x - drag.x0), hh = Math.abs(mouse.y - drag.y0);
       g2.fillRect(x, y, ww, hh); g2.strokeRect(x, y, ww, hh);
     }
+    if (ctx.tutorial && !ctx.tutorial.finished) drawTutorial(w, h);
     if (mode && mouse.inside) {
       g2.fillStyle = '#fff'; g2.font = '600 13px "Chakra Petch", sans-serif';
       const label = mode.kind === 'build' ? `Place ${F.names[mode.type]} · right-click to cancel` : mode.kind === 'amove' ? 'Attack-move: click a destination' : 'Phase jump: click a destination';
       g2.fillText(label, mouse.x - canvas.getBoundingClientRect().left + 16, mouse.y - canvas.getBoundingClientRect().top + 28);
     }
+  }
+
+  // training-run pointers: a pulsing ring on each target, or an arrow at the screen edge when it is off screen
+  let tutPulse = 0;
+  function drawTutorial(w, h) {
+    tutPulse += 0.05;
+    const targets = ctx.tutorial.targets() || [];
+    const k = 0.5 + 0.5 * Math.sin(tutPulse * 3);
+    g2.save(); g2.lineWidth = 2.5; g2.strokeStyle = '#ffcf5a'; g2.fillStyle = '#ffcf5a'; g2.shadowColor = '#ffcf5a'; g2.shadowBlur = 12;
+    for (const t of targets) {
+      const p = view.worldToScreen(t.x, 0, t.z);
+      const q = view.worldToScreen(t.x + t.r, 0, t.z);
+      const rr = Math.max(18, Math.abs(q.x - p.x));
+      const m = 40;
+      if (!p.behind && p.x > m && p.y > m + 40 && p.x < w - m && p.y < h - 200) {
+        g2.globalAlpha = 0.5 + 0.5 * k;
+        g2.beginPath(); g2.ellipse(p.x, p.y, rr * (1 + 0.12 * k), rr * 0.62 * (1 + 0.12 * k), 0, 0, 7); g2.stroke();
+        const y = p.y - rr * 0.62 - 26 - 8 * k;
+        g2.beginPath(); g2.moveTo(p.x, y + 16); g2.lineTo(p.x - 10, y); g2.lineTo(p.x + 10, y); g2.closePath(); g2.fill();
+      } else {
+        // off screen: arrow on the edge pointing toward it
+        const cx = w / 2, cy = h / 2;
+        let dx = p.x - cx, dy = p.y - cy; if (p.behind) { dx = -dx; dy = -dy; }
+        const a = Math.atan2(dy, dx), s = Math.min((w / 2 - 60) / Math.abs(Math.cos(a) || 1e-6), (h / 2 - 120) / Math.abs(Math.sin(a) || 1e-6));
+        const ex = cx + Math.cos(a) * s, ey = cy + Math.sin(a) * s;
+        g2.globalAlpha = 0.65 + 0.35 * k;
+        g2.save(); g2.translate(ex, ey); g2.rotate(a);
+        g2.beginPath(); g2.moveTo(16 + 6 * k, 0); g2.lineTo(-10, -12); g2.lineTo(-4, 0); g2.lineTo(-10, 12); g2.closePath(); g2.fill();
+        g2.restore();
+      }
+    }
+    g2.restore();
+  }
+  let hlEl = null;
+  function tutorialHighlight() {
+    const s = ctx.tutorial && !ctx.tutorial.finished ? ctx.tutorial.step() : null;
+    const el = s && s.dom ? document.querySelector(s.dom) : null;
+    if (el === hlEl) return;
+    if (hlEl) hlEl.classList.remove('tut-hl');
+    hlEl = el; if (el) el.classList.add('tut-hl');
   }
 
   // ---------- mouse on the 3D view ----------
@@ -584,7 +645,7 @@ export function createUI(ctx) {
     for (const id of [...sel]) if (!sim.byId.has(id)) sel.delete(id);
     drawOverlay();
     slowT -= dt;
-    if (slowT <= 0) { slowT = 0.15; renderTop(); renderSel(false); buildCmd(); drawMini(); renderGoals(); }
+    if (slowT <= 0) { slowT = 0.15; renderTop(); renderSel(false); buildCmd(); drawMini(); renderGoals(); tutorialHighlight(); }
   }
 
   // ---------- sim events relevant to the HUD ----------
