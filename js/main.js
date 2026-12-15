@@ -4,13 +4,27 @@ import { createUI, KEY_HELP } from './ui.js';
 import { createAudio } from './audio.js';
 import { createTutorial } from './tutorial.js';
 import { iconFor, PALETTE } from './assets.js';
+import { TOUCH_HELP } from './touch.js';
 
 const $ = id => document.getElementById(id);
+const root = document.documentElement;
+// Phones and tablets get touch controls, touch wording and lighter effects by default.
+// A touch on a laptop's touch screen switches the wording over too; mouse and keys keep working either way.
+const coarse = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+const mobile = coarse || Math.min(screen.width || 9999, screen.height || 9999) < 600;
+if (coarse) root.classList.add('touch');
+const isTouch = () => root.classList.contains('touch');
+window.addEventListener('touchstart', () => { if (!isTouch()) { root.classList.add('touch'); renderKeys(); } }, { passive: true });
+// keep the page itself from zooming or scrolling while playing (Safari pinch and double-tap zoom)
+for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, e => e.preventDefault());
+// two-part labels: the long one on wide screens, the short symbol on phones
+const lbl = (el, long, short) => { el.innerHTML = `<span class="lg"></span><span class="sh" aria-hidden="true"></span>`; el.firstChild.textContent = long; el.lastChild.textContent = short; el.setAttribute('aria-label', long); };
+const setPauseLabel = (p) => lbl($('pause'), p ? 'Resume' : 'Pause', p ? '▶' : '❚❚');
 const audio = createAudio();
 let choice = { faction: 'solari', opponent: 'random', difficulty: 'normal' };
-let quality = 'high';
-try { if (localStorage.getItem('driftline-quality') === 'low') quality = 'low'; } catch (e) { /* storage unavailable */ }
-const fxLabel = () => { $('fxq').textContent = quality === 'high' ? 'FX high' : 'FX low'; };
+let quality = mobile ? 'low' : 'high';
+try { const q = localStorage.getItem('driftline-quality'); if (q === 'low' || q === 'high') quality = q; } catch (e) { /* storage unavailable */ }
+const fxLabel = () => lbl($('fxq'), quality === 'high' ? 'FX high' : 'FX low', quality === 'high' ? 'FX+' : 'FX');
 try { const saved = JSON.parse(localStorage.getItem('driftline-setup') || 'null'); if (saved && FACTIONS[saved.faction]) choice = { ...choice, ...saved };
   if (choice.opponent !== 'random' && !FACTIONS[choice.opponent]) choice.opponent = 'random'; } catch (e) { /* storage unavailable */ }
 
@@ -27,7 +41,12 @@ function renderMenu() {
   $('opp').querySelectorAll('button').forEach(b => { b.disabled = b.dataset.o === choice.faction; b.classList.toggle('on', b.dataset.o === choice.opponent); b.onclick = () => { choice.opponent = b.dataset.o; renderMenu(); }; });
   $('diff').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.d === choice.difficulty); b.onclick = () => { choice.difficulty = b.dataset.d; renderMenu(); }; });
 }
-$('keys').innerHTML = KEY_HELP.map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join('');
+function renderKeys() {
+  const list = isTouch() ? TOUCH_HELP : KEY_HELP;
+  $('keys').innerHTML = list.map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join('');
+  $('keysT').textContent = isTouch() ? 'Touch controls' : 'Mouse and keyboard';
+}
+renderKeys();
 renderMenu();
 $('load').style.display = 'none';
 $('menu').style.display = 'flex';
@@ -65,16 +84,19 @@ $('fxq').onclick = () => {
 };
 $('help').onclick = () => {
   if (!game) return;
-  game.paused = true; $('pause').textContent = 'Resume';
+  game.paused = true; setPauseLabel(true);
   $('menu').style.display = 'flex';
   $('start').textContent = 'Back to battle';
-  $('start').onclick = () => { $('menu').style.display = 'none'; game.paused = false; $('pause').textContent = 'Pause'; resetStart(); };
+  $('start').onclick = () => { $('menu').style.display = 'none'; game.paused = false; setPauseLabel(false); resetStart(); };
 };
 function resetStart() {
   $('start').textContent = 'Launch skirmish';
   $('start').onclick = () => { audio.init(); $('menu').style.display = 'none'; launch(); };
 }
-$('snd').onclick = () => { const m = audio.toggle(); $('snd').textContent = m ? 'Sound off' : 'Sound on'; };
+const sndLabel = (off) => lbl($('snd'), off ? 'Sound off' : 'Sound on', off ? '🔇' : '🔊');
+sndLabel(false); setPauseLabel(false);
+$('snd').onclick = () => sndLabel(audio.toggle());
+lbl($('help'), 'Help', '?');
 $('pause').onclick = () => game && game.togglePause();
 $('speed').onclick = () => { if (!game) return; game.speed = game.speed === 1 ? 2 : game.speed === 2 ? 3 : 1; $('speed').textContent = game.speed + 'x'; };
 
@@ -104,7 +126,7 @@ function startGame(opts = {}) {
   // training run: the step panel, camera hints and the finish screen
   let camGoal = null;
   if (tutorialRun) {
-    const tut = createTutorial({ sim, view, me });
+    const tut = createTutorial({ sim, view, me, touch: isTouch() });
     g.tutorial = tut;
     const showStep = t => {
       const s = t.step();
@@ -112,6 +134,7 @@ function startGame(opts = {}) {
       $('tut').style.display = '';
       $('tutN').textContent = `Training · step ${t.index + 1} of ${t.steps.length}`;
       $('tutT').textContent = s.title; $('tutX').textContent = s.text;
+      $('tut').classList.remove('min'); $('tutMin').textContent = '–'; $('tutMin').setAttribute('aria-label', 'Hide step details');
       $('tutNext').style.display = s.info ? '' : 'none';
       $('tutSkip').style.display = s.info ? 'none' : '';
       if (s.look) { const p = s.look(); camGoal = { x: p.x, z: p.z }; }
@@ -121,21 +144,28 @@ function startGame(opts = {}) {
     $('tutNext').onclick = () => { audio.play('ui'); tut.next(); };
     $('tutSkip').onclick = () => { audio.play('ui'); tut.next(); };
     $('tutExit').onclick = () => { audio.play('ui'); toMenu(); };
+    $('tutMin').onclick = () => {
+      const min = $('tut').classList.toggle('min');
+      $('tutMin').textContent = min ? '+' : '–'; $('tutMin').setAttribute('aria-label', min ? 'Show step details' : 'Hide step details');
+    };
     showStep(tut);
   } else $('tut').style.display = 'none';
-  g.togglePause = () => { g.paused = !g.paused; $('pause').textContent = g.paused ? 'Resume' : 'Pause'; if (g.paused) ui.toast('Paused'); };
+  g.togglePause = () => { g.paused = !g.paused; setPauseLabel(g.paused); if (g.paused) ui.toast('Paused'); };
   const ui = createUI(g);
   document.documentElement.style.setProperty('--acc', FACTIONS[choice.faction].color);
   $('goal').style.display = tutorialRun ? 'none' : '';
-  $('pause').textContent = 'Pause'; $('speed').textContent = '1x';
+  setPauseLabel(false); $('speed').textContent = '1x';
 
   const sound = (kind, x, z) => {
     const d = Math.hypot(x - view.cam.x, z - view.cam.z);
     const vol = Math.max(0, 1 - d / (view.cam.h * 1.6));
     audio.play(kind, vol);
   };
+  // phones resize on rotation and when the browser bars slide in and out
   const onResize = () => view.resize();
-  window.addEventListener('resize', onResize); onResize();
+  window.addEventListener('resize', onResize); window.addEventListener('orientationchange', onResize);
+  if (window.visualViewport) visualViewport.addEventListener('resize', onResize);
+  onResize();
 
   const STEP = 1 / 30;
   let acc = 0, last = performance.now(), endShown = false;
@@ -173,7 +203,7 @@ function startGame(opts = {}) {
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
-  g.destroy = () => { g.alive = false; ui.destroy(); window.removeEventListener('resize', onResize); view.dispose(); try { view.renderer.forceContextLoss && view.renderer.forceContextLoss(); } catch (e) { /* ignore */ } };
+  g.destroy = () => { g.alive = false; ui.destroy(); window.removeEventListener('resize', onResize); window.removeEventListener('orientationchange', onResize); if (window.visualViewport) visualViewport.removeEventListener('resize', onResize); view.dispose(); try { view.renderer.forceContextLoss && view.renderer.forceContextLoss(); } catch (e) { /* ignore */ } };
   game = g;
   window.__game = g;
 }

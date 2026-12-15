@@ -3,6 +3,7 @@ import { TYPES, FACTIONS, ABILITIES, RESEARCH, BUILDABLE, MAP, MAP_W, MAP_H, HW,
   enqueue, cancelQueue, orderMove, orderAttack, orderMine, orderHelp, orderStop, orderBuild, placementOK, useAbility,
   abilityOf, visibleTo, displayName, hasBuilt, canAfford, autoMine } from './sim.js';
 import { iconFor, PALETTE } from './assets.js';
+import { createGestures, groundAxes } from './touch.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -77,9 +78,14 @@ export function createUI(ctx) {
   const keys = new Set();
   const pings = [];
   let tipEl = $('tip');
+  // touch wording and controls: on for phones and tablets, and switched on by the first touch on any device
+  const isTouch = () => document.documentElement.classList.contains('touch');
+  let lastInput = isTouch() ? 'touch' : 'mouse';
+  let touchGhost = null, yawReset = false, boxMode = false;
 
-  function toast(text, cls = '') {
+  function toast(text, cls = '', onTap = null) {
     const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text;
+    if (onTap) { d.classList.add('tap'); d.onclick = () => { onTap(); d.remove(); }; }
     $('msgs').appendChild(d); setTimeout(() => d.remove(), 4000);
     while ($('msgs').children.length > 4) $('msgs').firstChild.remove();
   }
@@ -93,26 +99,29 @@ export function createUI(ctx) {
   }
 
   // ---------- picking ----------
-  function pick(sx, sy) {
+  // slopPx widens the target for fingers: that many screen pixels, turned into map distance at that spot
+  function pick(sx, sy, slopPx = 0) {
     const p = view.screenToGround(sx, sy); if (!p) return null;
+    const q = slopPx ? view.screenToGround(sx + slopPx, sy) : null;
+    const slop = q ? Math.hypot(q.x - p.x, q.z - p.z) : 0;
     let best = null, bs = Infinity;
     for (const e of sim.entities) {
       const vis = e.side === me || visibleTo(sim, e, me) || (e.kind === 'station' && e.everSeen[me]);
       if (!vis) continue;
-      const d = Math.hypot(e.x - p.x, e.z - p.z), lim = e.def.r * (e.kind === 'ship' ? 1.6 : 1.1) + 10;
+      const d = Math.hypot(e.x - p.x, e.z - p.z), lim = e.def.r * (e.kind === 'ship' ? 1.6 : 1.1) + 10 + slop;
       if (d < lim && d / lim < bs) { bs = d / lim; best = e; }
     }
     if (best) return best;
-    for (const m of sim.moons) if (Math.hypot(m.x - p.x, m.z - p.z) < m.r + 10 && sim.sides[me].explored[cellIdx(m.x, m.z)]) return m;
+    for (const m of sim.moons) if (Math.hypot(m.x - p.x, m.z - p.z) < m.r + 10 + slop * 0.5 && sim.sides[me].explored[cellIdx(m.x, m.z)]) return m;
     return null;
   }
   const cellIdx = (x, z) => Math.min(FOG_ROWS - 1, Math.max(0, Math.floor((z + HH) / 50))) * FOG_COLS + Math.min(FOG_COLS - 1, Math.max(0, Math.floor((x + HW) / 50)));
 
   // ---------- commands ----------
-  function rightClick(sx, sy) {
+  function rightClick(sx, sy, picked) {
     const units = mineSel();
     if (!units.length) return;
-    const t = pick(sx, sy), p = view.screenToGround(sx, sy);
+    const t = picked !== undefined ? picked : pick(sx, sy), p = view.screenToGround(sx, sy);
     if (!p) return;
     const ships = units.filter(u => u.kind === 'ship');
     if (t && t.kind === 'moon') {
@@ -157,7 +166,7 @@ export function createUI(ctx) {
     const us = mineSel().filter(u => abilityOf(sim, u) && u.acd <= 0);
     if (!us.length) { deny('Ability is recharging'); return; }
     const needsPoint = us.some(u => ABILITIES[abilityOf(sim, u)].target === 'point');
-    if (needsPoint) { mode = { kind: 'ability' }; toast('Choose where to jump'); }
+    if (needsPoint) { mode = { kind: 'ability' }; toast(lastInput === 'touch' ? 'Tap where to jump' : 'Choose where to jump'); }
     else doAbility(null);
     buildCmd();
   }
@@ -241,27 +250,57 @@ export function createUI(ctx) {
 
   function buildCmd() {
     const btns = cmdButtons();
+    const el = $('cmd');
+    el._btns = btns; // always the latest actions, for clicks and hotkeys
     const sig = btns.map(b => b.id + (b.off ? 0 : 1) + (b.on ? 1 : 0) + b.label + (b.cd ? Math.round(b.cd * 20) : '')).join('|');
     if (sig === cmdSig) return;
     cmdSig = sig;
-    const el = $('cmd'); el.innerHTML = '';
-    for (const b of btns) {
-      const d = document.createElement('button'); d.className = 'cb' + (b.off ? ' off' : '') + (b.on ? ' on' : '');
-      d.innerHTML = `<span class="k">${esc(b.key || '')}</span><img alt="" src="${b.img}"><span>${esc(b.label)}</span>` + (b.cd ? `<span class="cd" style="transform:scaleY(${b.cd.toFixed(2)})"></span>` : '');
-      d.onclick = (ev) => { ev.stopPropagation(); b.act(); audio.play('ui'); };
-      d.onmouseenter = () => showTip(d, b); d.onmouseleave = hideTip;
-      d.setAttribute('aria-label', b.label); d.dataset.id = b.id;
-      el.appendChild(d);
+    // rebuild only when the set of buttons changes, so a finger or click on a button is never cut short by a redraw
+    const ids = btns.map(b => b.id).join('|');
+    if (ids !== el._ids) {
+      el._ids = ids; el.innerHTML = ''; hideTip();
+      btns.forEach((_, i) => {
+        const d = document.createElement('button'); d.type = 'button';
+        d.innerHTML = '<span class="k"></span><img alt=""><span class="lb"></span><span class="cd"></span>';
+        const cur = () => el._btns[i];
+        d.onclick = (ev) => {
+          ev.stopPropagation();
+          if (d._held) { d._held = false; return; } // a press-and-hold only shows the details
+          const b = cur(); if (!b) return;
+          b.act(); audio.play('ui');
+        };
+        d.addEventListener('pointerenter', ev => { if (ev.pointerType === 'mouse' && cur()) showTip(d, cur()); });
+        d.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') hideTip(); });
+        d.addEventListener('pointerdown', ev => {
+          if (ev.pointerType === 'mouse') return;
+          d._held = false; clearTimeout(d._ht);
+          d._ht = setTimeout(() => { if (cur()) { d._held = true; showTip(d, cur()); } }, 450);
+        });
+        const up = () => { clearTimeout(d._ht); if (d._held) setTimeout(hideTip, 1600); };
+        d.addEventListener('pointerup', up); d.addEventListener('pointercancel', () => { clearTimeout(d._ht); d._held = false; hideTip(); });
+        d.addEventListener('contextmenu', ev => ev.preventDefault());
+        el.appendChild(d);
+      });
     }
-    el._btns = btns;
+    btns.forEach((b, i) => {
+      const d = el.children[i]; if (!d) return;
+      d.className = 'cb' + (b.off ? ' off' : '') + (b.on ? ' on' : '');
+      d.dataset.id = b.id; d.setAttribute('aria-label', b.label + (b.off ? ' (not available)' : ''));
+      d.children[0].textContent = b.key || '';
+      if (d.children[1].getAttribute('src') !== b.img) d.children[1].src = b.img;
+      d.children[2].textContent = b.label;
+      const cd = d.children[3];
+      cd.style.display = b.cd ? '' : 'none'; if (b.cd) cd.style.transform = `scaleY(${b.cd.toFixed(2)})`;
+    });
   }
   function showTip(el, b) {
     const r = el.getBoundingClientRect();
     const cost = b.cost ? `<div class="c">${b.cost.aether} aether${b.cost.crew ? ' · ' + b.cost.crew + ' crew' : ''}</div>` : '';
-    tipEl.innerHTML = `<b>${esc(b.label)}</b>${b.key ? ' <span class="c">[' + esc(b.key) + ']</span>' : ''}${cost}<div>${esc(b.desc || '')}</div>`;
+    const key = b.key && lastInput !== 'touch' ? ' <span class="c">[' + esc(b.key) + ']</span>' : '';
+    tipEl.innerHTML = `<b>${esc(b.label)}</b>${key}${cost}<div>${esc(b.desc || '')}</div>`;
     tipEl.style.display = 'block';
-    tipEl.style.left = Math.max(8, Math.min(innerWidth - 270, r.left - 100)) + 'px';
-    tipEl.style.top = (r.top - tipEl.offsetHeight - 8) + 'px';
+    tipEl.style.left = Math.max(8, Math.min(innerWidth - Math.min(270, innerWidth - 16) - 8, r.left - 100)) + 'px';
+    tipEl.style.top = Math.max(8, r.top - tipEl.offsetHeight - 8) + 'px';
   }
   function hideTip() { tipEl.style.display = 'none'; }
 
@@ -291,22 +330,22 @@ export function createUI(ctx) {
     const sig = list.map(e => e.id).join(',') + (moon ? 'm' + moon.id : '');
     if (sig !== selSig || force) { selSig = sig; el.innerHTML = ''; el._built = false; }
     if (!list.length && moon) {
-      el.innerHTML = `<div class="info"><h3>Aether moon</h3><div class="cls">${Math.round(moon.aether).toLocaleString()} of ${moon.max.toLocaleString()} aether left</div><div class="bar s" style="max-width:320px"><b style="width:${(moon.aether / moon.max) * 100}%"></b></div><div class="stat">Select mining ships and right-click the moon to mine it.</div></div>`;
+      el.innerHTML = `<div class="info"><h3>Aether moon</h3><div class="cls">${Math.round(moon.aether).toLocaleString()} of ${moon.max.toLocaleString()} aether left</div><div class="bar s" style="max-width:320px"><b style="width:${(moon.aether / moon.max) * 100}%"></b></div><div class="stat">${lastInput === 'touch' ? 'Select mining ships, then tap the moon to mine it.' : 'Select mining ships and right-click the moon to mine it.'}</div></div>`;
       return;
     }
     if (!list.length) {
-      el.innerHTML = `<div class="info"><h3 style="color:${F.color}">${esc(F.name)}</h3><div class="stat">Drag to select ships. Click a station to build. Right-click to give orders.</div><div class="stat">${sim.entities.filter(e => e.side === me && e.kind === 'ship').length} ships · ${sim.entities.filter(e => e.side === me && e.kind === 'station').length} stations</div></div>`;
+      el.innerHTML = `<div class="info"><h3 style="color:${F.color}">${esc(F.name)}</h3><div class="stat">${lastInput === 'touch' ? 'Tap a ship or station. With ships selected, tap to give orders.' : 'Drag to select ships. Click a station to build. Right-click to give orders.'}</div><div class="stat">${sim.entities.filter(e => e.side === me && e.kind === 'ship').length} ships · ${sim.entities.filter(e => e.side === me && e.kind === 'station').length} stations</div></div>`;
       return;
     }
     if (list.length === 1) {
       const e = list[0], nm = displayName(sim, e), color = PALETTE[sim.sides[e.side].faction].trim;
-      const qHtml = e.queue && e.queue.length ? `<div class="q">${e.queue.map((q, i) => `<div data-i="${i}" title="Click to cancel"><img alt="" src="${q.research ? resIcon(q.item) : icon(q.item, e.side)}"><i style="width:${i === 0 ? (q.t / q.time) * 100 : 0}%"></i></div>`).join('')}</div>` : '';
+      const qHtml = e.queue && e.queue.length ? `<div class="q">${e.queue.map((q, i) => `<div data-i="${i}" title="Tap or click to cancel"><img alt="" src="${q.research ? resIcon(q.item) : icon(q.item, e.side)}"><i style="width:${i === 0 ? (q.t / q.time) * 100 : 0}%"></i></div>`).join('')}</div>` : '';
       el.innerHTML = `<div class="port" style="color:${color}"><img alt="" src="${icon(e.type, e.side)}"></div>
         <div class="info"><h3 style="color:${color}">${esc(nm)}</h3><div class="cls">${esc(e.def.cls)}${e.side !== me ? ' · enemy' : ''}</div>
-        <div class="bar h"><b style="width:${(e.hp / e.maxHp) * 100}%"></b></div><div class="stat">Hull <em>${Math.ceil(e.hp)}/${Math.round(e.maxHp)}</em></div>
-        <div class="bar s"><b style="width:${(e.sh / e.maxSh) * 100}%"></b></div><div class="stat">Shields <em>${Math.ceil(e.sh)}/${Math.round(e.maxSh)}</em>${inVeil(e) ? ' · offline in the Ion Veil' : ''}</div>
+        <div class="bar h"><b style="width:${(e.hp / e.maxHp) * 100}%"></b></div><div class="stat hs">Hull <em>${Math.ceil(e.hp)}/${Math.round(e.maxHp)}</em></div>
+        <div class="bar s"><b style="width:${(e.sh / e.maxSh) * 100}%"></b></div><div class="stat ss">Shields <em>${Math.ceil(e.sh)}/${Math.round(e.maxSh)}</em>${inVeil(e) ? ' · offline in the Ion Veil' : ''}</div>
         <div class="stat">${e.side === me ? statusOf(e) : ''}</div>${e.side === me ? qHtml : ''}</div>`;
-      el.querySelectorAll('.q div').forEach(d => d.onclick = () => { cancelQueue(sim, e, +d.dataset.i); renderSel(true); audio.play('ui'); });
+      el._ent = e;
       return;
     }
     // multi
@@ -324,18 +363,24 @@ export function createUI(ctx) {
       const i = d.querySelector('i'); i.style.width = f * 100 + '%'; i.style.background = f > 0.6 ? '#5bea7c' : f > 0.3 ? '#ffcf5a' : '#ff5a6e';
     });
   }
+  // queue items are redrawn often, so cancel on press rather than on a full click
+  on($('sel'), 'pointerdown', ev => {
+    const d = ev.target.closest && ev.target.closest('.q div[data-i]'); const e = $('sel')._ent;
+    if (!d || !e || e.dead) return;
+    ev.preventDefault(); cancelQueue(sim, e, +d.dataset.i); renderSel(true); audio.play('ui');
+  });
   const inVeil = e => Math.hypot(e.x - VEIL.x, e.z - VEIL.z) < VEIL.r;
 
   // ---------- goals ----------
   const goals = [
-    { t: `Your ${F.names.harvester}s are mining aether. Right-click a moon with them to choose another.`, done: () => sim.sides[me].stats.mined > 400 },
-    { t: `Select your ${F.names.constructor} and build a ${F.names.shipyard} (Y).`, done: () => hasBuilt(sim, me, 'shipyard') },
-    { t: `Build a ${F.names.refinery} (R) beside a moon to mine faster.`, done: () => hasBuilt(sim, me, 'refinery') },
-    { t: `Build warships at the ${F.names.shipyard}. A ${F.names.lab} (L) unlocks the ${F.names.basilisk}.`, done: () => sim.entities.filter(e => e.side === me && e.kind === 'ship' && e.def.weapons.length).length >= 6 },
+    { t: () => `Your ${F.names.harvester}s are mining aether. ${lastInput === 'touch' ? 'Select one and tap a moon' : 'Right-click a moon with them'} to choose another.`, done: () => sim.sides[me].stats.mined > 400 },
+    { t: () => `Select your ${F.names.constructor} and build a ${F.names.shipyard}${lastInput === 'touch' ? '' : ' (Y)'}.`, done: () => hasBuilt(sim, me, 'shipyard') },
+    { t: () => `Build a ${F.names.refinery}${lastInput === 'touch' ? '' : ' (R)'} beside a moon to mine faster.`, done: () => hasBuilt(sim, me, 'refinery') },
+    { t: () => `Build warships at the ${F.names.shipyard}. A ${F.names.lab}${lastInput === 'touch' ? '' : ' (L)'} unlocks the ${F.names.basilisk}.`, done: () => sim.entities.filter(e => e.side === me && e.kind === 'ship' && e.def.weapons.length).length >= 6 },
     { t: 'Find and destroy every enemy station and construction ship.', done: () => false }
   ];
   function renderGoals() {
-    $('goals').innerHTML = goals.map(g => `<li style="${g.done() ? 'text-decoration:line-through;color:#6f7f9f' : ''}">${esc(g.t)}</li>`).join('');
+    $('goals').innerHTML = goals.map(g => `<li style="${g.done() ? 'text-decoration:line-through;color:#6f7f9f' : ''}">${esc(typeof g.t === 'function' ? g.t() : g.t)}</li>`).join('');
   }
   $('goalx').onclick = () => { $('goal').style.display = 'none'; };
 
@@ -431,6 +476,9 @@ export function createUI(ctx) {
   on(window, 'mousemove', ev => { if (miniDrag) { const p = fromMini(ev); view.cam.x = p.x; view.cam.z = p.z; } });
   on(window, 'mouseup', () => { miniDrag = false; });
   on(mini, 'contextmenu', e => e.preventDefault());
+  const miniTouch = ev => { ev.preventDefault(); lastInput = 'touch'; const t = ev.touches[0]; if (!t) return; const p = fromMini(t); view.cam.x = p.x; view.cam.z = p.z; };
+  on(mini, 'touchstart', miniTouch, { passive: false });
+  on(mini, 'touchmove', miniTouch, { passive: false });
 
   // ---------- 2D overlay: bars, box, cursor hints ----------
   function drawOverlay() {
@@ -469,7 +517,15 @@ export function createUI(ctx) {
       g2.fillRect(x, y, ww, hh); g2.strokeRect(x, y, ww, hh);
     }
     if (ctx.tutorial && !ctx.tutorial.finished) drawTutorial(w, h);
-    if (mode && mouse.inside) {
+    if (mode && lastInput === 'touch') {
+      // no pointer to follow: show what the next tap does just above the command panel
+      const label = mode.kind === 'build' ? `Tap open space to place the ${F.names[mode.type]}` : mode.kind === 'amove' ? 'Attack-move: tap a destination' : 'Tap where to jump';
+      const r = canvas.getBoundingClientRect(), by = $('bottom').getBoundingClientRect().top - r.top;
+      g2.font = '600 15px "Chakra Petch", sans-serif'; g2.textAlign = 'center';
+      const tw = g2.measureText(label).width;
+      g2.fillStyle = 'rgba(4,8,18,.78)'; g2.fillRect(w / 2 - tw / 2 - 12, by - 40, tw + 24, 28);
+      g2.fillStyle = '#fff'; g2.fillText(label, w / 2, by - 21); g2.textAlign = 'start';
+    } else if (mode && mouse.inside) {
       g2.fillStyle = '#fff'; g2.font = '600 13px "Chakra Petch", sans-serif';
       const label = mode.kind === 'build' ? `Place ${F.names[mode.type]} · right-click to cancel` : mode.kind === 'amove' ? 'Attack-move: click a destination' : 'Phase jump: click a destination';
       g2.fillText(label, mouse.x - canvas.getBoundingClientRect().left + 16, mouse.y - canvas.getBoundingClientRect().top + 28);
@@ -481,6 +537,8 @@ export function createUI(ctx) {
   function drawTutorial(w, h) {
     tutPulse += 0.05;
     const targets = ctx.tutorial.targets() || [];
+    const cr = canvas.getBoundingClientRect();
+    const bottomY = Math.min(h - 40, $('bottom').getBoundingClientRect().top - cr.top - 20);
     const k = 0.5 + 0.5 * Math.sin(tutPulse * 3);
     g2.save(); g2.lineWidth = 2.5; g2.strokeStyle = '#ffcf5a'; g2.fillStyle = '#ffcf5a'; g2.shadowColor = '#ffcf5a'; g2.shadowBlur = 12;
     for (const t of targets) {
@@ -488,16 +546,16 @@ export function createUI(ctx) {
       const q = view.worldToScreen(t.x + t.r, 0, t.z);
       const rr = Math.max(18, Math.abs(q.x - p.x));
       const m = 40;
-      if (!p.behind && p.x > m && p.y > m + 40 && p.x < w - m && p.y < h - 200) {
+      if (!p.behind && p.x > m && p.y > m + 40 && p.x < w - m && p.y < bottomY) {
         g2.globalAlpha = 0.5 + 0.5 * k;
         g2.beginPath(); g2.ellipse(p.x, p.y, rr * (1 + 0.12 * k), rr * 0.62 * (1 + 0.12 * k), 0, 0, 7); g2.stroke();
         const y = p.y - rr * 0.62 - 26 - 8 * k;
         g2.beginPath(); g2.moveTo(p.x, y + 16); g2.lineTo(p.x - 10, y); g2.lineTo(p.x + 10, y); g2.closePath(); g2.fill();
       } else {
         // off screen: arrow on the edge pointing toward it
-        const cx = w / 2, cy = h / 2;
+        const cx = w / 2, cy = Math.max(80, (60 + bottomY) / 2), hy = Math.max(40, (bottomY - 60) / 2);
         let dx = p.x - cx, dy = p.y - cy; if (p.behind) { dx = -dx; dy = -dy; }
-        const a = Math.atan2(dy, dx), s = Math.min((w / 2 - 60) / Math.abs(Math.cos(a) || 1e-6), (h / 2 - 120) / Math.abs(Math.sin(a) || 1e-6));
+        const a = Math.atan2(dy, dx), s = Math.min((w / 2 - 60) / Math.abs(Math.cos(a) || 1e-6), hy / Math.abs(Math.sin(a) || 1e-6));
         const ex = cx + Math.cos(a) * s, ey = cy + Math.sin(a) * s;
         g2.globalAlpha = 0.65 + 0.35 * k;
         g2.save(); g2.translate(ex, ey); g2.rotate(a);
@@ -516,34 +574,59 @@ export function createUI(ctx) {
     hlEl = el; if (el) el.classList.add('tut-hl');
   }
 
+  // ---------- shared actions for mouse and touch ----------
+  // act on the active mode (place a station, attack-move, aim an ability) at a screen point
+  function modeAt(sx, sy, keep) {
+    const p = view.screenToGround(sx, sy); if (!p) return;
+    if (mode.kind === 'build') {
+      const cons = mineSel().filter(u => u.def.role === 'build');
+      if (!cons.length) { mode = null; buildCmd(); return; }
+      // choose closest constructor
+      cons.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+      const err = orderBuild(sim, cons[0], mode.type, Math.round(p.x), Math.round(p.z));
+      if (err) { deny(err); touchGhost = { x: p.x, z: p.z }; }
+      else { audio.play('ui'); view.marker(p.x, p.z, pal.engine); for (const c of cons.slice(1)) { orderHelpLater(c, cons[0]); } touchGhost = null; }
+      if (!keep && !(err && lastInput === 'touch')) mode = null; // on touch, a bad spot keeps the mode so the next tap can try again
+    } else if (mode.kind === 'amove') {
+      const ships = mineSel().filter(u => u.kind === 'ship');
+      orderMove(sim, ships, p.x, p.z, true); view.marker(p.x, p.z, '#ff5a6e'); audio.play('ui'); mode = null;
+    } else if (mode.kind === 'ability') { doAbility(p); mode = null; }
+    buildCmd();
+  }
+  function selectType(t) {
+    const r = canvas.getBoundingClientRect();
+    setSel(sim.entities.filter(e => e.side === me && e.type === t.type).filter(e => { const p = view.worldToScreen(e.x, 0, e.z); return p.x > 0 && p.y > 0 && p.x < r.width && p.y < r.height; }));
+  }
+  function selectMoon(m) { sel.clear(); sel.add(m.id); buildCmd(); renderSel(true); }
+  // select what is inside a screen rectangle (client coordinates): ships first, else one station
+  function boxSelect(ax, ay, bx, by, add) {
+    const r = canvas.getBoundingClientRect();
+    const x0 = Math.min(ax, bx) - r.left, x1 = Math.max(ax, bx) - r.left, y0 = Math.min(ay, by) - r.top, y1 = Math.max(ay, by) - r.top;
+    const inBox = sim.entities.filter(e => e.side === me).filter(e => { const p = view.worldToScreen(e.x, e.kind === 'ship' ? 6 : 0, e.z); return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1; });
+    let pickd = inBox.filter(e => e.kind === 'ship');
+    if (!pickd.length) pickd = inBox.slice(0, 1);
+    if (add) pickd = [...selected().filter(e => e.side === me), ...pickd];
+    setSel(pickd);
+  }
+  function selectArmy() {
+    const army = sim.entities.filter(e => e.side === me && e.kind === 'ship' && e.def.weapons.length);
+    if (!army.length) { deny('You have no warships yet'); return; }
+    setSel(army); audio.play('ui');
+  }
+
   // ---------- mouse on the 3D view ----------
   on(canvas, 'contextmenu', e => e.preventDefault());
   on(canvas, 'mousedown', ev => {
     canvas.focus && canvas.focus();
+    lastInput = 'mouse';
     mouse.x = ev.clientX; mouse.y = ev.clientY;
-    if (ev.button === 1) { ev.preventDefault(); midDrag = { x: ev.clientX, y: ev.clientY, cx: view.cam.x, cz: view.cam.z }; return; }
+    if (ev.button === 1) { ev.preventDefault(); midDrag = { x: ev.clientX, y: ev.clientY }; return; }
     if (ev.button === 2) {
       if (mode) { mode = null; buildCmd(); return; }
       rightClick(ev.clientX, ev.clientY); return;
     }
     if (ev.button !== 0) return;
-    if (mode) {
-      const p = view.screenToGround(ev.clientX, ev.clientY); if (!p) return;
-      if (mode.kind === 'build') {
-        const cons = mineSel().filter(u => u.def.role === 'build');
-        if (!cons.length) { mode = null; return; }
-        // choose closest constructor
-        cons.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
-        const err = orderBuild(sim, cons[0], mode.type, Math.round(p.x), Math.round(p.z));
-        if (err) deny(err);
-        else { audio.play('ui'); view.marker(p.x, p.z, pal.engine); for (const c of cons.slice(1)) { orderHelpLater(c, cons[0]); } }
-        if (!ev.shiftKey || err) mode = null;
-      } else if (mode.kind === 'amove') {
-        const ships = mineSel().filter(u => u.kind === 'ship');
-        orderMove(sim, ships, p.x, p.z, true); view.marker(p.x, p.z, '#ff5a6e'); audio.play('ui'); mode = null;
-      } else if (mode.kind === 'ability') { doAbility(p); mode = null; }
-      buildCmd(); return;
-    }
+    if (mode) { modeAt(ev.clientX, ev.clientY, ev.shiftKey); return; }
     drag = { x0: ev.clientX, y0: ev.clientY, moved: false, shift: ev.shiftKey };
   });
   function orderHelpLater(c, lead) {
@@ -556,42 +639,108 @@ export function createUI(ctx) {
   }
   on(window, 'mousemove', ev => {
     mouse.x = ev.clientX; mouse.y = ev.clientY;
-    if (drag && Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) > 6) drag.moved = true;
+    if (drag && !drag.touch && Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) > 6) drag.moved = true;
     if (midDrag) {
-      const k = view.cam.h / 900;
-      view.cam.x = midDrag.cx - (ev.clientX - midDrag.x) * k; view.cam.z = midDrag.cz - (ev.clientY - midDrag.y) * k;
+      // pan so the map follows the pointer, whichever way the view is turned
+      const k = view.cam.h / 900, ax = groundAxes(view.cam.yaw || 0);
+      const dx = (ev.clientX - midDrag.x) * k, dy = (ev.clientY - midDrag.y) * k;
+      view.cam.x -= ax.right.x * dx - ax.up.x * dy; view.cam.z -= ax.right.z * dx - ax.up.z * dy;
+      midDrag.x = ev.clientX; midDrag.y = ev.clientY;
     }
   });
+  on(window, 'pointermove', ev => { if (ev.pointerType === 'mouse') lastInput = 'mouse'; });
   on(canvas, 'mouseenter', () => { mouse.inside = true; });
   on(canvas, 'mouseleave', () => { mouse.inside = false; });
   on(document, 'mouseleave', () => { mouse.inside = false; });
   on(window, 'mouseup', ev => {
     if (ev.button === 1) midDrag = null;
-    if (ev.button !== 0 || !drag) return;
+    if (ev.button !== 0 || !drag || drag.touch) return;
     const d = drag; drag = null;
-    if (d.moved) {
-      const r = canvas.getBoundingClientRect();
-      const x0 = Math.min(d.x0, ev.clientX) - r.left, x1 = Math.max(d.x0, ev.clientX) - r.left, y0 = Math.min(d.y0, ev.clientY) - r.top, y1 = Math.max(d.y0, ev.clientY) - r.top;
-      const inBox = sim.entities.filter(e => e.side === me).filter(e => { const p = view.worldToScreen(e.x, e.kind === 'ship' ? 6 : 0, e.z); return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1; });
-      let pickd = inBox.filter(e => e.kind === 'ship');
-      if (!pickd.length) pickd = inBox.slice(0, 1);
-      if (d.shift) pickd = [...selected().filter(e => e.side === me), ...pickd];
-      setSel(pickd);
-    } else {
-      const t = pick(ev.clientX, ev.clientY);
-      const now = performance.now();
-      if (t && t.id === lastClick.id && now - lastClick.t < 350 && t.side === me) {
-        const r = canvas.getBoundingClientRect();
-        setSel(sim.entities.filter(e => e.side === me && e.type === t.type).filter(e => { const p = view.worldToScreen(e.x, 0, e.z); return p.x > 0 && p.y > 0 && p.x < r.width && p.y < r.height; }));
-      } else if (!t) { if (!d.shift) setSel([]); }
-      else if (t.kind === 'moon') { sel.clear(); sel.add(t.id); buildCmd(); renderSel(true); }
-      else if (d.shift && t.side === me && t.kind === 'ship') { if (sel.has(t.id)) sel.delete(t.id); else sel.add(t.id); setSel(selected()); }
-      else setSel([t]);
-      lastClick = { t: now, id: t ? t.id : 0 };
-    }
+    if (d.moved) { boxSelect(d.x0, d.y0, ev.clientX, ev.clientY, d.shift); return; }
+    const t = pick(ev.clientX, ev.clientY);
+    const now = performance.now();
+    if (t && t.id === lastClick.id && now - lastClick.t < 350 && t.side === me) selectType(t);
+    else if (!t) { if (!d.shift) setSel([]); }
+    else if (t.kind === 'moon') selectMoon(t);
+    else if (d.shift && t.side === me && t.kind === 'ship') { if (sel.has(t.id)) sel.delete(t.id); else sel.add(t.id); setSel(selected()); }
+    else setSel([t]);
+    lastClick = { t: now, id: t ? t.id : 0 };
   });
   on(canvas, 'wheel', ev => { ev.preventDefault(); view.cam.h *= Math.exp(ev.deltaY * 0.0012); }, { passive: false });
+
+  // ---------- touch on the 3D view ----------
+  // Tap selects, or gives the smart order (move, attack, mine, help build, rally) when your units are selected.
+  function tapAt(x, y, dbl) {
+    if (mode) { modeAt(x, y, false); return; }
+    const t = pick(x, y, 18);
+    const now = performance.now();
+    const units = mineSel();
+    const ships = units.filter(u => u.kind === 'ship');
+    if (t && t.side === me && dbl && t.id === lastClick.id && now - lastClick.t < 500) { selectType(t); lastClick = { t: 0, id: 0 }; return; }
+    lastClick = { t: now, id: t ? t.id : 0 };
+    const helpBuild = t && t.side === me && t.kind === 'station' && !t.built && ships.some(u => u.def.role === 'build');
+    if (t && t.side === me && !helpBuild) { setSel([t]); audio.play('ui'); return; }
+    if (units.length) {
+      if (t && t.kind === 'moon' && !ships.some(u => u.def.role === 'mine')) { selectMoon(t); return; }
+      if (t && t.side !== undefined && t.side !== me && !ships.some(u => u.def.weapons.length)) { setSel([t]); return; }
+      rightClick(x, y, t); return;
+    }
+    if (!t) { setSel([]); return; }
+    if (t.kind === 'moon') selectMoon(t); else setSel([t]);
+  }
+  // press and hold: look at something without ordering anyone, or clear the selection on open space
+  function holdAt(x, y) {
+    if (mode) { mode = null; buildCmd(); toast('Cancelled'); return; }
+    const t = pick(x, y, 18);
+    if (!t) { if (sel.size) { setSel([]); toast('Selection cleared'); } return; }
+    if (t.kind === 'moon') selectMoon(t); else setSel([t]);
+    view.marker(t.x, t.z, '#ffffff'); audio.play('ui');
+  }
+  const gest = createGestures({
+    tap: (x, y, dbl) => tapAt(x, y, dbl),
+    longPress: (x, y) => holdAt(x, y),
+    pan: (x0, y0, x1, y1) => {
+      const a = view.screenToGround(x0, y0), b = view.screenToGround(x1, y1);
+      if (a && b) { view.cam.x += a.x - b.x; view.cam.z += a.z - b.z; }
+    },
+    pinch: ({ scale, rotate, x0, y0, x1, y1 }) => {
+      const a = view.screenToGround(x0, y0), b = view.screenToGround(x1, y1);
+      if (a && b) { view.cam.x += a.x - b.x; view.cam.z += a.z - b.z; }
+      view.cam.h *= scale;
+      if (rotate) { view.cam.yaw = (view.cam.yaw || 0) + rotate; yawReset = false; }
+    },
+    boxStart: (x, y) => { drag = { x0: x, y0: y, moved: false, shift: false, touch: true }; mouse.x = x; mouse.y = y; },
+    boxMove: (x, y, moved) => { if (drag) { drag.moved = moved; mouse.x = x; mouse.y = y; } },
+    boxEnd: (x0, y0, x1, y1, moved) => {
+      drag = null; setBoxMode(false);
+      if (moved) boxSelect(x0, y0, x1, y1, false); else tapAt(x0, y0, false);
+    },
+    boxCancel: () => { drag = null; }
+  }, { boxMode: () => boxMode });
+  const touchEv = (fn) => ev => {
+    ev.preventDefault();
+    lastInput = 'touch'; document.documentElement.classList.add('touch');
+    const now = performance.now();
+    for (const t of ev.changedTouches) fn(t, now);
+  };
+  on(canvas, 'touchstart', touchEv((t, now) => gest.start(t.identifier, t.clientX, t.clientY, now)), { passive: false });
+  on(canvas, 'touchmove', touchEv((t, now) => gest.move(t.identifier, t.clientX, t.clientY, now)), { passive: false });
+  on(canvas, 'touchend', touchEv((t, now) => gest.end(t.identifier, now)), { passive: false });
+  on(canvas, 'touchcancel', touchEv(t => gest.cancel(t.identifier)), { passive: false });
+
+  // touch toolbar: box select, select army, clear, cancel the current mode, and turn the view back to north
+  function setBoxMode(v) { boxMode = v; $('tbBox').classList.toggle('on', v); }
+  on($('tbBox'), 'click', () => { setBoxMode(!boxMode); if (boxMode) toast('Drag a box around the ships to select'); audio.play('ui'); });
+  on($('tbArmy'), 'click', selectArmy);
+  on($('tbClear'), 'click', () => { setSel([]); audio.play('ui'); });
+  on($('tbCancel'), 'click', () => { mode = null; buildCmd(); audio.play('ui'); });
+  on($('tbNorth'), 'click', () => { yawReset = true; audio.play('ui'); });
   canvas.tabIndex = 0;
+
+  function jumpAlert() {
+    if (lastAlert) { view.cam.x = lastAlert.x; view.cam.z = lastAlert.z; return; }
+    const sb = sim.entities.find(e => e.side === me && e.type === 'starbase'); if (sb) { view.cam.x = sb.x; view.cam.z = sb.z; }
+  }
 
   // ---------- keyboard ----------
   on(window, 'keydown', ev => {
@@ -610,7 +759,7 @@ export function createUI(ctx) {
       }
       return;
     }
-    if (k === ' ') { ev.preventDefault(); if (lastAlert) { view.cam.x = lastAlert.x; view.cam.z = lastAlert.z; } else { const sb = sim.entities.find(e => e.side === me && e.type === 'starbase'); if (sb) { view.cam.x = sb.x; view.cam.z = sb.z; } } return; }
+    if (k === ' ') { ev.preventDefault(); jumpAlert(); return; }
     if (k === '.') { nextIdle(); return; }
     if (k === 'p' || k === 'P') { ctx.togglePause(); return; }
     const up = k.toUpperCase();
@@ -628,24 +777,47 @@ export function createUI(ctx) {
   function frame(dt) {
     // camera scroll
     const sp = view.cam.h * 1.1 * dt;
-    if (keys.has('ArrowLeft')) view.cam.x -= sp; if (keys.has('ArrowRight')) view.cam.x += sp;
-    if (keys.has('ArrowUp')) view.cam.z -= sp; if (keys.has('ArrowDown')) view.cam.z += sp;
-    if (mouse.inside && !drag && !midDrag && document.hasFocus()) {
+    let sx = 0, sy = 0; // screen right / up
+    if (keys.has('ArrowLeft')) sx--; if (keys.has('ArrowRight')) sx++;
+    if (keys.has('ArrowUp')) sy++; if (keys.has('ArrowDown')) sy--;
+    if (mouse.inside && !drag && !midDrag && lastInput === 'mouse' && document.hasFocus()) {
       const r = canvas.getBoundingClientRect(), m = 14;
-      if (mouse.x < r.left + m) view.cam.x -= sp; if (mouse.x > r.right - m) view.cam.x += sp;
-      if (mouse.y < r.top + m) view.cam.z -= sp; if (mouse.y > r.bottom - m) view.cam.z += sp;
+      if (mouse.x < r.left + m) sx--; if (mouse.x > r.right - m) sx++;
+      if (mouse.y < r.top + m) sy++; if (mouse.y > r.bottom - m) sy--;
     }
+    if (sx || sy) {
+      const ax = groundAxes(view.cam.yaw || 0);
+      view.cam.x += (ax.right.x * sx + ax.up.x * sy) * sp; view.cam.z += (ax.right.z * sx + ax.up.z * sy) * sp;
+    }
+    // turn the view back to north after the compass button
+    if (yawReset) {
+      const y = Math.atan2(Math.sin(view.cam.yaw || 0), Math.cos(view.cam.yaw || 0));
+      view.cam.yaw = Math.abs(y) < 0.01 ? 0 : y * (1 - Math.min(1, dt * 8));
+      if (!view.cam.yaw) yawReset = false;
+    }
+    gest.poll(performance.now());
     // build ghost
     if (mode && mode.kind === 'build') {
-      const p = view.screenToGround(mouse.x, mouse.y);
+      // with a mouse the ghost follows the pointer; on touch it sits mid-screen (or where the last tap missed)
+      let p;
+      if (lastInput === 'touch') { const r = canvas.getBoundingClientRect(); p = touchGhost || view.screenToGround(r.left + r.width / 2, r.top + r.height * 0.45); }
+      else p = view.screenToGround(mouse.x, mouse.y);
       if (p) view.setGhost(mode.type, p.x, p.z, placementOK(sim, mode.type, Math.round(p.x), Math.round(p.z)) && canAfford(sim, me, TYPES[mode.type].cost));
-    } else view.setGhost(null);
+    } else { view.setGhost(null); touchGhost = null; }
     canvas.style.cursor = mode ? 'crosshair' : 'default';
     // drop dead from selection
     for (const id of [...sel]) if (!sim.byId.has(id)) sel.delete(id);
     drawOverlay();
     slowT -= dt;
-    if (slowT <= 0) { slowT = 0.15; renderTop(); renderSel(false); buildCmd(); drawMini(); renderGoals(); tutorialHighlight(); }
+    if (slowT <= 0) { slowT = 0.15; renderTop(); renderSel(false); buildCmd(); drawMini(); renderGoals(); tutorialHighlight(); renderToolbar(); }
+  }
+
+  function renderToolbar() {
+    $('tbCancel').hidden = !mode;
+    $('tbNorth').hidden = Math.abs(Math.atan2(Math.sin(view.cam.yaw || 0), Math.cos(view.cam.yaw || 0))) < 0.02;
+    const needle = $('tbNorth').firstElementChild;
+    if (needle) needle.style.transform = `rotate(${((view.cam.yaw || 0) * 180 / Math.PI).toFixed(1)}deg)`;
+    $('tbArmy').classList.toggle('off', !sim.entities.some(e => e.side === me && e.kind === 'ship' && e.def.weapons.length));
   }
 
   // ---------- sim events relevant to the HUD ----------
@@ -653,7 +825,7 @@ export function createUI(ctx) {
     for (const ev of events) {
       if (ev.side !== me && ev.e !== 'gameover') continue;
       if (ev.e === 'msg') toast(ev.text, 'good');
-      else if (ev.e === 'alert') { toast(ev.text + ' (Space to view)', 'bad'); audio.play('alert'); lastAlert = { x: ev.x, z: ev.z }; pings.push({ x: ev.x, z: ev.z, t: 3 }); }
+      else if (ev.e === 'alert') { toast(ev.text + (lastInput === 'touch' ? ' · tap to view' : ' (Space to view)'), 'bad', jumpAlert); audio.play('alert'); lastAlert = { x: ev.x, z: ev.z }; pings.push({ x: ev.x, z: ev.z, t: 3 }); }
       else if (ev.e === 'built') { const e = sim.byId.get(ev.id); if (e) toast(displayName(sim, e) + ' complete', 'good'); audio.play('built'); }
       else if (ev.e === 'spawned') { const e = sim.byId.get(ev.id); if (e && e.def.weapons.length) audio.play('built'); }
     }
@@ -664,5 +836,7 @@ export function createUI(ctx) {
   if (con) setSel([con]);
   renderGoals();
 
-  return { frame, onEvents, toast, cancelMode: () => { mode = null; }, destroy: () => ac.abort() };
+  renderToolbar();
+
+  return { frame, onEvents, toast, cancelMode: () => { mode = null; }, destroy: () => { ac.abort(); hideTip(); } };
 }

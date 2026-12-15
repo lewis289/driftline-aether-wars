@@ -14,10 +14,13 @@ textures, effects are particles and shaders, sounds are WebAudio synths.
   effects (beams, trails, explosions with smoke, debris and light flashes, shield ripples), fog plane, and a small bloom pipeline.
   The FX button switches between high and low effects; the game drops to low by itself if the first seconds run slowly.
 - `js/tutorial.js` – the Training run: 15 interactive steps that wait for the player to do each thing (Node-testable).
-- `js/ui.js` – HUD, selection, orders, hotkeys, minimap, overlays.
+- `js/ui.js` – HUD, selection, orders, hotkeys, touch input, minimap, overlays.
+- `js/touch.js` – touch gestures (tap, double tap, press and hold, drag, pinch, twist) as pure logic, plus the touch help list.
 - `js/audio.js` – synthesised sound effects.
 - `js/main.js` – menu, game loop (fixed 30 Hz simulation with interpolated rendering), tutorial panel, end screens.
-- `tests/` – `node tests/layout.test.mjs`, `node tests/tutorial.test.mjs`, `node tests/skirmish.test.mjs [games]`.
+- `tests/` – `node tests/layout.test.mjs`, `node tests/tutorial.test.mjs`, `node tests/skirmish.test.mjs [games]`,
+  `node tests/touch.test.mjs` (gestures, camera turn maths, touch wording, page ids) and `node tests/ui-smoke.test.mjs`
+  (drives the HUD with touch and mouse against a stand-in page).
 
 ## The map
 A 4800 × 3400 system, point-symmetric so both starts are equal. Each side has a home cluster of three moons, a richer flank
@@ -48,5 +51,12 @@ Construction is faster in training, every step can be skipped, and you can exit 
 ## Play
 Live on GitHub Pages: https://lewis289.github.io/driftline-aether-wars/
 
-Controls: left-click or drag to select, right-click to move, attack or mine, Q for the selected ships' ability,
+Desktop controls: left-click or drag to select, right-click to move, attack or mine, Q for the selected ships' ability,
 and the build and production hotkeys shown on the start screen. New players can start with the Training run.
+
+Phones and tablets: tap to select; with ships selected, tap open space to move, an enemy to attack or a moon to mine.
+Double-tap a ship to select all of that type on screen, press and hold to inspect without ordering (or to clear the
+selection on open space). Drag one finger to scroll, pinch to zoom and twist to turn the view. The buttons on the right
+are Box (drag a selection box), Army (all warships), Clear, Cancel (while placing or aiming) and North (after turning).
+Hold any command button to see what it does and costs. The layout fits portrait and landscape, respects the notch and
+home bar, and phones start on the lighter FX setting.

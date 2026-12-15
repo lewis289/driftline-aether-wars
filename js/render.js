@@ -20,7 +20,7 @@ export function createView(canvas, sim, me, opts = {}) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#020309');
   const camera = new THREE.PerspectiveCamera(42, 1, 10, 40000);
-  const cam = { x: sim.starts[me].x + 250 * (me ? -1 : 1), z: sim.starts[me].z - 150 * (me ? -1 : 1), h: 1150, minH: 420, maxH: 2800 };
+  const cam = { x: sim.starts[me].x + 250 * (me ? -1 : 1), z: sim.starts[me].z - 150 * (me ? -1 : 1), h: 1150, minH: 420, maxH: 2800, yaw: 0 };
   let curH = cam.h;
 
   // ---------- lights ----------
@@ -766,7 +766,10 @@ export function createView(canvas, sim, me, opts = {}) {
     curH += (cam.h - curH) * Math.min(1, dt * 10);
     // tilt a little more when zoomed in, for a closer, more cinematic angle
     const z01 = (curH - cam.minH) / (cam.maxH - cam.minH), back = 0.82 - 0.24 * z01;
-    camera.position.set(cam.x, curH, cam.z + curH * back);
+    // yaw turns the view around the point the camera looks at (two-finger twist on touch screens)
+    if (!Number.isFinite(cam.yaw)) cam.yaw = 0;
+    cam.yaw = Math.atan2(Math.sin(cam.yaw), Math.cos(cam.yaw));
+    camera.position.set(cam.x + Math.sin(cam.yaw) * curH * back, curH, cam.z + Math.cos(cam.yaw) * curH * back);
     camera.lookAt(cam.x, 0, cam.z);
     camera.updateMatrixWorld();
   }
