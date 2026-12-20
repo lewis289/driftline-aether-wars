@@ -46,22 +46,28 @@ export const FACTIONS = {
   solari: {
     id: 'solari', name: 'Solari Compact', color: '#3fe0c8', accent: '#ffcf5a',
     blurb: 'Sleek lightships of a sunward trade league. Stronger shields, and Kestrels can phase-jump.', shieldBonus: 1.2,
-    lancerAbility: 'jump',
+    lancerAbility: 'jump', abilities: { lancer: 'jump', support: 'bulwark', carrier: 'scramble' }, wing: 4,
+    support: 'Friendly ships nearby regain 20 shield a second, even under fire.',
     names: { constructor: 'Wright', harvester: 'Gleaner', lancer: 'Kestrel', warden: 'Aegis', basilisk: 'Sovereign',
+      scout: 'Lark', support: 'Haven', artillery: 'Heliostat', carrier: 'Zenith', fighter: 'Spark',
       starbase: 'Citadel', refinery: 'Refinery', shipyard: 'Drydock', lab: 'Observatory', turret: 'Bastion', habitat: 'Habitat Ring' }
   },
   vashkar: {
     id: 'vashkar', name: 'Vashkar Dominion', color: '#ff4d6a', accent: '#b78cff',
     blurb: 'Jagged warships of a deep-void hegemony. Wasps fire shield-stripping ion pulses.', shieldBonus: 1,
-    lancerAbility: 'ion',
+    lancerAbility: 'ion', abilities: { lancer: 'ion', support: 'jam', carrier: 'swarm' }, wing: 7,
+    support: 'Friendly ships nearby reload their weapons 35% faster.',
     names: { constructor: 'Shaper', harvester: 'Maw', lancer: 'Wasp', warden: 'Talon', basilisk: 'Leviathan',
+      scout: 'Skulk', support: 'Harrow', artillery: 'Ballista', carrier: 'Hivemaw', fighter: 'Gnat',
       starbase: 'Spire', refinery: 'Rendery', shipyard: 'Brood Dock', lab: 'Sanctum', turret: 'Thornpost', habitat: 'Warren' }
   },
   choir: {
     id: 'choir', name: 'Lumen Choir', color: '#7dff9e', accent: '#ff9be6',
     blurb: 'Living crystal ships that slowly sing their hulls whole. Glints pulse a chorus that mends nearby allies.', shieldBonus: 0.75, hullRegen: 0.003,
-    lancerAbility: 'mend',
+    lancerAbility: 'mend', abilities: { lancer: 'mend', support: 'prism', carrier: 'bloom' }, wing: 4,
+    support: 'Friendly ships nearby regrow 16 hull a second, even under fire.',
     names: { constructor: 'Tender', harvester: 'Siphon', lancer: 'Glint', warden: 'Chorister', basilisk: 'Cathedral',
+      scout: 'Mote', support: 'Cantor', artillery: 'Shardsinger', carrier: 'Orchard', fighter: 'Seedling',
       starbase: 'Heartspire', refinery: 'Font', shipyard: 'Seedbed', lab: 'Resonator', turret: 'Prism', habitat: 'Grove' }
   }
 };
@@ -71,8 +77,17 @@ export const ABILITIES = {
   ion: { name: 'Ion Pulse', cd: 30, target: 'none', radius: 220, dmg: 120, desc: 'Strips 120 shield from every enemy nearby.' },
   mend: { name: 'Mending Chorus', cd: 30, target: 'none', radius: 240, heal: 100, desc: 'Restores 100 hull to every friendly ship and station nearby (once every 10 s per target).' },
   overcharge: { name: 'Shield Overcharge', cd: 28, target: 'none', desc: 'Instantly refills shields to full.' },
-  barrage: { name: 'Torpedo Barrage', cd: 32, target: 'none', count: 8, dmg: 55, range: 500, desc: 'Fires 8 torpedoes at the nearest enemy.' }
+  barrage: { name: 'Torpedo Barrage', cd: 32, target: 'none', count: 8, dmg: 55, range: 500, desc: 'Fires 8 torpedoes at the nearest enemy.' },
+  flare: { name: 'Sensor Flare', cd: 25, target: 'point', range: 1000, radius: 380, dur: 12, desc: 'Lights up an area up to 1000 units away for 12 s, even through dust.' },
+  bombard: { name: 'Bombard', cd: 24, target: 'point', range: 950, radius: 150, dmg: 220, delay: 1.6, desc: 'Shells a point up to 950 units away. After a short delay, deals 220 damage to every enemy within 150.' },
+  bulwark: { name: 'Bulwark Field', cd: 35, target: 'none', radius: 280, dur: 6, desc: 'Friendly ships and stations nearby take 40% less damage for 6 s.' },
+  jam: { name: 'Shield Jammer', cd: 30, target: 'none', radius: 300, dmg: 80, dur: 12, desc: 'Strips 80 shield from every enemy nearby and stops their shields recharging for 12 s.' },
+  prism: { name: 'Prism Shell', cd: 30, target: 'none', radius: 260, desc: 'Refills the shields of every friendly ship nearby.' },
+  scramble: { name: 'Scramble Wing', cd: 40, target: 'none', desc: 'Launches a full wing of fighters at once and refills their shields.' },
+  swarm: { name: 'Swarm Frenzy', cd: 30, target: 'none', dur: 8, desc: 'Your fighters fire twice as fast for 8 s.' },
+  bloom: { name: 'Bloom', cd: 40, target: 'none', heal: 300, desc: 'Grows a full wing of fighters at once and restores 300 hull to the carrier.' }
 };
+export const AURA_R = 260; // reach of a support ship's passive aura
 
 const beam = (dmg, range, cd) => ({ kind: 'beam', dmg, range, cd });
 const torp = (dmg, range, cd) => ({ kind: 'torp', dmg, range, cd });
@@ -83,14 +98,21 @@ export const TYPES = {
   lancer: { kind: 'ship', cls: 'Frigate', cost: { aether: 300, crew: 10 }, hp: 280, shield: 220, speed: 125, r: 13, sight: 560, time: 9, weapons: [beam(13, 300, 1.0)], ability: 'lancer' },
   warden: { kind: 'ship', cls: 'Destroyer', cost: { aether: 600, crew: 20 }, hp: 640, shield: 480, speed: 88, r: 20, sight: 520, time: 16, weapons: [beam(20, 340, 1.1), torp(42, 400, 3.5)], ability: 'overcharge' },
   basilisk: { kind: 'ship', cls: 'Battlecruiser', cost: { aether: 1100, crew: 38 }, hp: 1500, shield: 950, speed: 60, r: 30, sight: 540, time: 26, weapons: [beam(26, 380, 1.0), beam(26, 380, 1.0), torp(70, 440, 4.0)], ability: 'barrage', requires: 'lab' },
+  scout: { kind: 'ship', cls: 'Scout', cost: { aether: 150, crew: 3 }, hp: 150, shield: 90, speed: 175, r: 11, sight: 820, time: 6, weapons: [beam(5, 260, 1.0)], ability: 'flare' },
+  support: { kind: 'ship', cls: 'Support ship', cost: { aether: 420, crew: 10 }, hp: 480, shield: 360, speed: 90, r: 18, sight: 520, time: 14, weapons: [beam(8, 280, 1.2)], ability: 'faction', aura: true },
+  artillery: { kind: 'ship', cls: 'Siege ship', cost: { aether: 750, crew: 16 }, hp: 560, shield: 300, speed: 55, r: 22, sight: 480, time: 20, weapons: [torp(85, 650, 3.6)], ability: 'bombard', requires: 'lab' },
+  carrier: { kind: 'ship', cls: 'Carrier', cost: { aether: 1500, crew: 45 }, hp: 1800, shield: 950, speed: 48, r: 36, sight: 600, time: 32, weapons: [beam(14, 360, 1.2), beam(14, 360, 1.2)], ability: 'faction', hangar: 8, requires: 'lab' },
+  fighter: { kind: 'ship', cls: 'Fighter', cost: { aether: 0, crew: 0 }, hp: 80, shield: 40, speed: 205, r: 6, sight: 320, time: 0, role: 'wing', weapons: [beam(8, 200, 0.7)] },
   starbase: { kind: 'station', cls: 'Starbase', cost: { aether: 1800, crew: 0 }, hp: 5000, shield: 2500, r: 75, sight: 720, time: 55, produces: ['constructor', 'harvester'], dropoff: true, crewRate: 0.6, weapons: [beam(24, 420, 1.3), beam(24, 420, 1.3), beam(24, 420, 1.3)] },
   refinery: { kind: 'station', cls: 'Mining station', cost: { aether: 800, crew: 0 }, hp: 1700, shield: 700, r: 52, sight: 460, time: 28, dropoff: true, bonus: 'harvester', weapons: [] },
-  shipyard: { kind: 'station', cls: 'Shipyard', cost: { aether: 1000, crew: 0 }, hp: 2200, shield: 900, r: 62, sight: 460, time: 36, produces: ['lancer', 'warden', 'basilisk'], weapons: [] },
+  shipyard: { kind: 'station', cls: 'Shipyard', cost: { aether: 1000, crew: 0 }, hp: 2200, shield: 900, r: 62, sight: 460, time: 36, produces: ['scout', 'lancer', 'warden', 'support', 'artillery', 'basilisk', 'carrier'], weapons: [] },
   lab: { kind: 'station', cls: 'Research station', cost: { aether: 700, crew: 0 }, hp: 1500, shield: 650, r: 46, sight: 420, time: 30, research: ['shields', 'hull', 'mining'], weapons: [] },
   turret: { kind: 'station', cls: 'Defense platform', cost: { aether: 450, crew: 0 }, hp: 1300, shield: 900, r: 30, sight: 540, time: 20, weapons: [beam(20, 430, 0.9), torp(45, 460, 3.2)] },
   habitat: { kind: 'station', cls: 'Crew habitat', cost: { aether: 600, crew: 0 }, hp: 1300, shield: 500, r: 46, sight: 400, time: 26, crewRate: 0.45, weapons: [] }
 };
 export const BUILDABLE = ['refinery', 'shipyard', 'lab', 'turret', 'habitat', 'starbase'];
+export const WARSHIPS = TYPES.shipyard.produces; // what a shipyard builds, in button order
+export const selectable = (e) => !e.def || e.def.role !== 'wing'; // fighters fly themselves
 
 export const RESEARCH = {
   shields: { name: 'Shield Harmonics', cost: 800, time: 40, desc: '+30% shield on every ship and station.' },
@@ -297,7 +319,7 @@ export function orderStop(sim, units) { for (const u of units) if (u.kind === 's
 
 export function abilityOf(sim, u) {
   if (!u.def.ability) return null;
-  if (u.def.ability === 'lancer') return FACTIONS[sim.sides[u.side].faction].lancerAbility;
+  if (u.def.ability === 'lancer' || u.def.ability === 'faction') return FACTIONS[sim.sides[u.side].faction].abilities[u.type];
   return u.def.ability;
 }
 
@@ -338,9 +360,60 @@ export function useAbility(sim, u, pt) {
       sim.projectiles.push({ x: u.x + Math.cos(a) * u.def.r, z: u.z + Math.sin(a) * u.def.r, vx: Math.cos(a) * 160, vz: Math.sin(a) * 160, target: t.id, dmg: A.dmg, side: u.side, speed: 300, life: 6, delay: i * 0.08, big: true });
     }
     sim.events.push({ e: 'barrage', id: u.id, side: u.side });
+  } else if (ab === 'flare' || ab === 'bombard') {
+    if (!pt) return false;
+    const dx = pt.x - u.x, dz = pt.z - u.z, d = Math.hypot(dx, dz), k = d > A.range ? A.range / d : 1;
+    const x = clamp(u.x + dx * k, -HW + 30, HW - 30), z = clamp(u.z + dz * k, -HH + 30, HH - 30);
+    if (ab === 'flare') {
+      (sim.reveals || (sim.reveals = [])).push({ side: u.side, x, z, r: A.radius, until: sim.time + A.dur });
+      sim.fogT = 0;
+      sim.events.push({ e: 'flare', x1: u.x, z1: u.z, x, z, r: A.radius, side: u.side });
+    } else {
+      (sim.strikes || (sim.strikes = [])).push({ x, z, t: A.delay, r: A.radius, dmg: A.dmg, side: u.side });
+      sim.events.push({ e: 'bombard', id: u.id, x1: u.x, z1: u.z, x, z, r: A.radius, delay: A.delay, side: u.side });
+      u.rot = Math.atan2(dz, dx);
+    }
+  } else if (ab === 'bulwark' || ab === 'prism') {
+    const ids = [];
+    for (const t of sim.entities) {
+      if (t.dead || t.side !== u.side || !t.built || (ab === 'prism' && t.kind !== 'ship')) continue;
+      if (dist2(t.x, t.z, u.x, u.z) >= (A.radius + t.def.r) ** 2) continue;
+      if (ab === 'bulwark') t.bulwarkT = sim.time + A.dur; else { t.sh = t.maxSh; t.fx.shieldFlash = 1.2; }
+      ids.push(t.id);
+    }
+    sim.events.push({ e: ab, x: u.x, z: u.z, r: A.radius, side: u.side, ids });
+  } else if (ab === 'jam') {
+    for (const t of sim.entities) {
+      if (t.dead || t.side === u.side || !t.built) continue;
+      if (dist2(t.x, t.z, u.x, u.z) < (A.radius + t.def.r) ** 2) { t.sh = Math.max(0, t.sh - A.dmg); t.jamT = sim.time + A.dur; t.lastHit = sim.time; t.fx.shieldFlash = 1; }
+    }
+    sim.events.push({ e: 'jam', x: u.x, z: u.z, r: A.radius, side: u.side });
+  } else if (ab === 'scramble' || ab === 'bloom') {
+    const cap = wingSize(sim, u);
+    let n = wingOf(sim, u).length;
+    while (n < cap) { launchFighter(sim, u); n++; }
+    for (const f of wingOf(sim, u)) f.sh = f.maxSh;
+    if (ab === 'bloom') { u.hp = Math.min(u.maxHp, u.hp + A.heal); u.fx.mend = 1; }
+    sim.events.push({ e: ab, id: u.id, x: u.x, z: u.z, side: u.side });
+  } else if (ab === 'swarm') {
+    const w = wingOf(sim, u);
+    if (!w.length) return false;
+    for (const f of w) f.frenzyT = sim.time + A.dur;
+    sim.events.push({ e: 'swarm', id: u.id, ids: w.map(f => f.id), side: u.side });
   }
   u.acd = A.cd;
   return true;
+}
+
+// ---------- carriers ----------
+export function wingSize(sim, c) { return FACTIONS[sim.sides[c.side].faction].wing || 4; }
+export function wingOf(sim, c) { return sim.entities.filter(f => !f.dead && f.parent === c.id); }
+function launchFighter(sim, c) {
+  const a = c.rot + Math.PI + (Math.random() - 0.5) * 1.2;
+  const f = spawn(sim, 'fighter', c.side, c.x + Math.cos(a) * (c.def.r + 10), c.z + Math.sin(a) * (c.def.r + 10), { parent: c.id, orbit: Math.random() * Math.PI * 2 });
+  f.rot = a;
+  sim.events.push({ e: 'launch', id: f.id, side: c.side });
+  return f;
 }
 
 export function autoMine(sim, h) {
@@ -400,6 +473,7 @@ function maxRange(def) { let r = 0; for (const w of def.weapons) r = Math.max(r,
 function damage(sim, t, dmg, srcSide, srcX, srcZ) {
   if (t.dead) return;
   t.lastHit = sim.time;
+  if (t.bulwarkT > sim.time) dmg *= 0.6;
   let shieldHit = false;
   if (t.sh > 0 && !inVeil(t.x, t.z) && t.built) {
     const a = Math.min(t.sh, dmg); t.sh -= a; dmg -= a; shieldHit = true; t.fx.shieldFlash = 1;
@@ -414,8 +488,9 @@ function kill(sim, t, bySide) {
   if (t.dead) return;
   t.dead = true; t.hp = 0;
   sim.events.push({ e: 'explode', x: t.x, z: t.z, size: t.def.r, station: t.kind === 'station', side: t.side, id: t.id });
-  sim.sides[t.side].stats.lost++;
-  if (bySide !== undefined && bySide !== t.side) sim.sides[bySide].stats.killed++;
+  const wing = t.def.role === 'wing';
+  if (!wing) sim.sides[t.side].stats.lost++;
+  if (!wing && bySide !== undefined && bySide !== t.side) sim.sides[bySide].stats.killed++;
   if (t.order && t.order.type === 'build' && !t.order.site && t.order.paid) refund(sim, t.side, TYPES[t.order.btype].cost);
   // a site with no constructor left keeps its progress; queues are lost
   for (const q of t.queue) if (q.research) delete sim.sides[t.side].researching[q.item];
@@ -435,13 +510,16 @@ export function step(sim, dt) {
     sd.crew = Math.min(CREW_CAP, sd.crew + rate * dt);
   }
 
+  applyAuras(sim, dt);
+
   for (const e of ents) {
     if (e.dead) continue;
     if (e.acd > 0) e.acd -= dt;
-    for (let i = 0; i < e.wcd.length; i++) if (e.wcd[i] > 0) e.wcd[i] -= dt;
+    const rof = (e.rofT > sim.time ? 1.35 : 1) * (e.frenzyT > sim.time ? 2 : 1);
+    for (let i = 0; i < e.wcd.length; i++) if (e.wcd[i] > 0) e.wcd[i] -= dt * rof;
     if (e.fx.shieldFlash > 0) e.fx.shieldFlash -= dt * 2.5;
     // shield regen
-    if (e.built && sim.time - e.lastHit > 5 && e.sh < e.maxSh && !inVeil(e.x, e.z)) e.sh = Math.min(e.maxSh, e.sh + e.maxSh * 0.05 * dt);
+    if (e.built && sim.time - e.lastHit > 5 && e.sh < e.maxSh && !inVeil(e.x, e.z) && !(e.jamT > sim.time)) e.sh = Math.min(e.maxSh, e.sh + e.maxSh * 0.05 * dt);
     // Lumen Choir hulls slowly regrow out of combat
     const hr = FACTIONS[sim.sides[e.side].faction].hullRegen;
     if (hr && e.built && sim.time - e.lastHit > 8 && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * hr * dt);
@@ -450,6 +528,7 @@ export function step(sim, dt) {
   }
 
   stepProjectiles(sim, dt);
+  stepStrikes(sim, dt);
   separate(sim, dt);
 
   // cleanup
@@ -458,6 +537,7 @@ export function step(sim, dt) {
     sim.entities = ents.filter(e => !e.dead);
   }
 
+  if (sim.reveals && sim.reveals.some(r => r.until !== undefined && r.until <= sim.time)) sim.reveals = sim.reveals.filter(r => r.until === undefined || r.until > sim.time);
   sim.fogT -= dt;
   if (sim.fogT <= 0) { sim.fogT = 0.2; updateFog(sim); }
 
@@ -468,6 +548,38 @@ export function step(sim, dt) {
     const alive = sim.entities.some(e => e.side === s && (e.kind === 'station' || e.type === 'constructor'));
     if (!alive) { sim.over = true; sim.winner = 1 - s; sim.events.push({ e: 'gameover', winner: 1 - s }); break; }
   }
+}
+
+// support ships: each faction's aura works on friendly ships nearby (marks them for this step)
+function applyAuras(sim, dt) {
+  const sup = sim.entities.filter(e => !e.dead && e.def.aura && e.built);
+  if (!sup.length) return;
+  for (const t of sim.entities) {
+    if (t.dead || t.kind !== 'ship' || !t.built) continue;
+    for (const s of sup) {
+      if (s.side !== t.side || dist2(s.x, s.z, t.x, t.z) > (AURA_R + t.def.r) ** 2) continue;
+      const f = sim.sides[s.side].faction;
+      if (f === 'solari') { if (!inVeil(t.x, t.z) && !(t.jamT > sim.time)) t.sh = Math.min(t.maxSh, t.sh + 20 * dt); }
+      else if (f === 'vashkar') t.rofT = sim.time + dt; // read in the weapon cooldown below
+      else t.hp = Math.min(t.maxHp, t.hp + 16 * dt);
+      break; // auras of the same kind do not stack
+    }
+  }
+}
+
+// bombardment shells land after a delay and hit everything hostile in the blast
+function stepStrikes(sim, dt) {
+  if (!sim.strikes || !sim.strikes.length) return;
+  for (const s of sim.strikes) {
+    s.t -= dt;
+    if (s.t > 0) continue;
+    for (const t of sim.entities) {
+      if (t.dead || t.side === s.side) continue;
+      if (dist2(t.x, t.z, s.x, s.z) < (s.r + t.def.r) ** 2) damage(sim, t, s.dmg, s.side, s.x, s.z);
+    }
+    sim.events.push({ e: 'strike', x: s.x, z: s.z, r: s.r, side: s.side });
+  }
+  sim.strikes = sim.strikes.filter(s => s.t > 0);
 }
 
 function stepStation(sim, st, dt) {
@@ -488,6 +600,7 @@ function stepStation(sim, st, dt) {
         sd.stats.built++;
         sim.events.push({ e: 'spawned', id: u.id, side: st.side });
         if (u.def.role === 'mine') autoMine(sim, u);
+        if (u.def.hangar) for (let i = 0; i < wingSize(sim, u); i++) launchFighter(sim, u); // carriers leave the yard with a full wing
         else if (st.rally) { u.order = { type: 'move', x: st.rally.x + (Math.random() - 0.5) * 80, z: st.rally.z + (Math.random() - 0.5) * 80 }; }
         else u.order = { type: 'move', x: st.x + Math.cos(a) * (st.def.r + 110), z: st.z + Math.sin(a) * (st.def.r + 110) };
       }
@@ -580,6 +693,7 @@ function avoidAngle(u, tx, tz, desired) {
   };
   for (const p of CUR.planets) check(p.x, p.z, p.cr);
   for (const m of CUR.moons) check(m.x, m.z, m.r);
+  if (u.def.r >= 18) for (const e of CUR.entities) if (e.kind === 'station' && !e.dead) check(e.x, e.z, e.def.r - 4); // big hulls steer round stations too
   if (!best) return desired;
   const w = Math.hypot(best.wx, best.wz), toC = Math.atan2(best.wz, best.wx);
   const off = w > best.R ? Math.asin(Math.min(1, best.R / w)) : Math.PI / 2 + 0.25;
@@ -629,6 +743,12 @@ function stepShip(sim, u, dt) {
 
   if (def.role === 'mine') { stepMiner(sim, u, dt); integrate(u, dt); return; }
   if (def.role === 'build') { stepBuilder(sim, u, dt); integrate(u, dt); return; }
+  if (def.role === 'wing') { stepFighter(sim, u, dt); integrate(u, dt); return; }
+  if (def.hangar) {
+    // a carrier grows a new fighter every few seconds until its wing is full
+    if (wingOf(sim, u).length < wingSize(sim, u)) { u.hangarT = (u.hangarT || 0) + dt; if (u.hangarT >= def.hangar) { u.hangarT = 0; launchFighter(sim, u); } }
+    else u.hangarT = 0;
+  }
 
   if (o && o.type === 'move') {
     if (moveToward(u, o.x, o.z, dt, 12) || crowded(u, o, dt)) { u.order = null; u.guard = { x: u.x, z: u.z }; } else moving = true;
@@ -673,9 +793,32 @@ function stepShip(sim, u, dt) {
   integrate(u, dt);
 }
 
+// fighters stay near their carrier and attack what it fights, or anything close to it
+function stepFighter(sim, u, dt) {
+  const c = sim.byId.get(u.parent);
+  if (!c || c.dead) { kill(sim, u); return; }
+  let t = c.target ? sim.byId.get(c.target) : null;
+  if (t && (t.dead || dist2(t.x, t.z, c.x, c.z) > 750 * 750)) t = null;
+  if (!t) { const n = nearestEnemy(sim, u, 380, true); if (n && dist2(n.x, n.z, c.x, c.z) < 650 * 650) t = n; }
+  u.target = t ? t.id : null;
+  if (t) {
+    // strafing runs: circle the target just inside gun range
+    u.orbit += dt * 1.6;
+    const R = t.def.r + 120;
+    moveToward(u, t.x + Math.cos(u.orbit) * R, t.z + Math.sin(u.orbit) * R, dt, 0);
+    fireWeapons(sim, u, t);
+  } else {
+    u.orbit += dt * 0.9;
+    const R = c.def.r + 55;
+    moveToward(u, c.x + Math.cos(u.orbit) * R, c.z + Math.sin(u.orbit) * R, dt, 0);
+  }
+  u.moving = true;
+}
+
 // a ship that is close to its destination but boxed in by other ships counts as arrived
 function crowded(u, o, dt) {
-  const near = dist2(u.x, u.z, o.x, o.z) < 110 * 110;
+  const nr = 110 + u.def.r * 3; // big hulls give up sooner on a crowded spot
+  const near = dist2(u.x, u.z, o.x, o.z) < nr * nr;
   const actual = u.lastSpeed === undefined ? 1e9 : u.lastSpeed;
   if (near && actual < u.def.speed * 0.25) u.crowdT = (u.crowdT || 0) + dt; else u.crowdT = 0;
   return u.crowdT > 1.5;
@@ -781,7 +924,8 @@ function separate(sim, dt) {
     // obstacles
     for (const m of sim.moons) pushOut(a, m.x, m.z, m.r + a.def.r);
     for (const p of sim.planets) pushOut(a, p.x, p.z, p.cr + a.def.r);
-    for (const s of sim.entities) if (s.kind === 'station' && !s.dead) pushOut(a, s.x, s.z, s.def.r + a.def.r - 4);
+    // own stations let friendly ships slip past (bases get crowded); enemy stations are solid
+    for (const s of sim.entities) if (s.kind === 'station' && !s.dead && s.side !== a.side) pushOut(a, s.x, s.z, s.def.r + a.def.r - 4);
   }
 }
 function pushOut(a, x, z, min) {
@@ -838,7 +982,7 @@ function aiThink(sim, ai, dt) {
   const harvesters = mine.filter(e => e.type === 'harvester');
   const builders = mine.filter(e => e.type === 'constructor');
   const yards = mine.filter(e => e.type === 'shipyard' && e.built);
-  const army = mine.filter(e => e.kind === 'ship' && e.def.weapons.length);
+  const army = mine.filter(e => e.kind === 'ship' && e.def.weapons.length && e.def.role !== 'wing');
   const refineries = mine.filter(e => e.type === 'refinery');
   const starbase = mine.find(e => e.type === 'starbase' && e.built);
 
@@ -886,13 +1030,26 @@ function aiThink(sim, ai, dt) {
 
   // military production
   const hasLab = hasBuilt(sim, s, 'lab');
+  const have = {};
+  for (const u of army) have[u.type] = (have[u.type] || 0) + 1;
+  for (const y of yards) for (const q of y.queue) have[q.item] = (have[q.item] || 0) + 1;
   for (const y of yards) {
     if (y.queue.length >= 2) continue;
-    const roll = Math.random();
-    let pick = roll < 0.4 ? 'lancer' : roll < 0.8 ? 'warden' : 'basilisk';
-    if (pick === 'basilisk' && !hasLab) pick = 'warden';
+    // each shipyard sticks with what it chose until it can pay for it (or gives up after a while),
+    // so dear ships get built as often as cheap ones are chosen
+    if (!y.aiPick || sim.time - y.aiPickT > 45) {
+      const roll = Math.random();
+      let pick = roll < 0.24 ? 'lancer' : roll < 0.46 ? 'warden' : roll < 0.6 ? 'support' : roll < 0.74 ? 'artillery' : roll < 0.88 ? 'basilisk' : 'carrier';
+      if (!have.scout && sim.time > 40 && sim.time - (ai.scoutT || -999) > 120) { pick = 'scout'; ai.scoutT = sim.time; } // a scout to look ahead of the fleet, now and then
+      if (pick === 'support' && (have.support || 0) >= 1 + army.length / 6) pick = 'warden';
+      if (pick === 'artillery' && (have.artillery || 0) >= 3) pick = 'lancer';
+      if (pick === 'carrier' && (have.carrier || 0) >= 2) pick = 'basilisk';
+      if (TYPES[pick].requires && !hasLab) pick = 'warden';
+      y.aiPick = pick; y.aiPickT = sim.time;
+    }
+    const pick = y.aiPick;
     const reserve = ai.plan < AI_PLAN.length ? 300 : 0;
-    if (sd.aether >= TYPES[pick].cost.aether + reserve && sd.crew >= TYPES[pick].cost.crew) enqueue(sim, y, pick);
+    if (sd.aether >= TYPES[pick].cost.aether + reserve && sd.crew >= TYPES[pick].cost.crew && !enqueue(sim, y, pick)) { have[pick] = (have[pick] || 0) + 1; y.aiPick = null; }
     if (!y.rally && base) {
       const toward = sim.starts[1 - s];
       const a = Math.atan2(toward.z - base.z, toward.x - base.x);
@@ -939,7 +1096,7 @@ function aiThink(sim, ai, dt) {
   }
 }
 
-function aiAbility(sim, u) {
+export function aiAbility(sim, u) {
   if (u.acd > 0) return;
   const ab = abilityOf(sim, u);
   if (ab === 'overcharge' && u.sh < u.maxSh * 0.2 && sim.time - u.lastHit < 2) useAbility(sim, u);
@@ -952,6 +1109,38 @@ function aiAbility(sim, u) {
     let need = 0;
     for (const t of sim.entities) if (!t.dead && t.side === u.side && t.built && !((t.mendT || -99) > sim.time - 10) && dist2(t.x, t.z, u.x, u.z) < 240 * 240) need += Math.min(100, t.maxHp - t.hp);
     if (need >= 220) useAbility(sim, u);
+  } else if (ab === 'flare') {
+    // light up where the fleet is heading, if nobody can see it yet
+    const o = u.order;
+    if (o && (o.type === 'amove' || o.type === 'move') && dist2(o.x, o.z, u.x, u.z) > 500 * 500 && !sim.sides[u.side].vis[cellOf(o.x, o.z)]) useAbility(sim, u, { x: o.x, z: o.z });
+  } else if (ab === 'bombard') {
+    const A = ABILITIES.bombard;
+    let best = null, bn = 0;
+    for (const t of sim.entities) {
+      if (t.dead || t.side === u.side || t.def.role === 'wing' || !visibleTo(sim, t, u.side)) continue;
+      if (dist2(t.x, t.z, u.x, u.z) > A.range * A.range) continue;
+      let n = t.kind === 'station' ? 2 : 0;
+      for (const o of sim.entities) if (!o.dead && o.side !== u.side && dist2(o.x, o.z, t.x, t.z) < A.radius * A.radius) n++;
+      if (n > bn) { bn = n; best = t; }
+    }
+    if (best && bn >= 3) useAbility(sim, u, { x: best.x, z: best.z });
+  } else if (ab === 'bulwark' || ab === 'prism') {
+    let n = 0, miss = 0;
+    for (const t of sim.entities) {
+      if (t.dead || t.side !== u.side || t.kind !== 'ship' || dist2(t.x, t.z, u.x, u.z) > 280 * 280) continue;
+      if (sim.time - t.lastHit < 1.5) n++;
+      miss += t.maxSh - t.sh;
+    }
+    if (ab === 'bulwark' ? n >= 3 : miss >= 600) useAbility(sim, u);
+  } else if (ab === 'jam') {
+    let n = 0;
+    for (const t of sim.entities) if (!t.dead && t.side !== u.side && t.sh > 60 && dist2(t.x, t.z, u.x, u.z) < 300 * 300) n++;
+    if (n >= 3) useAbility(sim, u);
+  } else if (ab === 'scramble' || ab === 'bloom') {
+    const short = wingOf(sim, u).length <= wingSize(sim, u) / 2;
+    if (u.target && (short || (ab === 'bloom' && u.hp < u.maxHp * 0.5))) useAbility(sim, u);
+  } else if (ab === 'swarm') {
+    if (u.target && wingOf(sim, u).length >= 3) useAbility(sim, u);
   } else if (ab === 'jump' && u.target) {
     const t = sim.byId.get(u.target);
     if (t && u.sh < u.maxSh * 0.25 && sim.time - u.lastHit < 1.5) {

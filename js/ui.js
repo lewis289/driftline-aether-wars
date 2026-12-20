@@ -1,7 +1,7 @@
 // HUD, input, minimap, overlays
 import { TYPES, FACTIONS, ABILITIES, RESEARCH, BUILDABLE, MAP, MAP_W, MAP_H, HW, HH, FOG_COLS, FOG_ROWS, VEIL,
   enqueue, cancelQueue, orderMove, orderAttack, orderMine, orderHelp, orderStop, orderBuild, placementOK, useAbility,
-  abilityOf, visibleTo, displayName, hasBuilt, canAfford, autoMine } from './sim.js';
+  abilityOf, visibleTo, displayName, hasBuilt, canAfford, autoMine, selectable, wingOf, wingSize } from './sim.js';
 import { iconFor, PALETTE } from './assets.js';
 import { createGestures, groundAxes } from './touch.js';
 
@@ -9,7 +9,9 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const BUILD_KEYS = { refinery: 'R', shipyard: 'Y', lab: 'L', turret: 'T', habitat: 'B', starbase: 'X' };
-const PROD_KEYS = { constructor: 'C', harvester: 'G', lancer: 'F', warden: 'D', basilisk: 'V', shields: 'S', hull: 'H', mining: 'M' };
+const PROD_KEYS = { constructor: 'C', harvester: 'G', scout: 'E', lancer: 'F', warden: 'D', support: 'R', artillery: 'B', basilisk: 'V', carrier: 'N', shields: 'S', hull: 'H', mining: 'M' };
+// what to ask for when an ability needs a spot on the map
+const AIM_TEXT = { jump: 'where to jump', flare: 'where to light up', bombard: 'where to shell' };
 
 export const KEY_HELP = [
   ['Left click / drag', 'Select ships, or box-select'],
@@ -57,6 +59,13 @@ export function createUI(ctx) {
     if (ab === 'ion') { for (const r of [6, 13, 20]) { g.moveTo(r, 0); g.arc(0, 0, r, 0, Math.PI * 2); } }
     if (ab === 'overcharge') { g.arc(0, 0, 18, 0, Math.PI * 2); g.moveTo(-3, -12); g.lineTo(-8, 2); g.lineTo(4, 0); g.lineTo(-1, 13); }
     if (ab === 'barrage') { for (let i = -2; i <= 2; i++) { g.moveTo(-16, i * 7); g.lineTo(16, i * 7); g.lineTo(11, i * 7 - 3); } }
+    if (ab === 'mend') { g.moveTo(-6, -18); g.lineTo(6, -18); g.lineTo(6, -6); g.lineTo(18, -6); g.lineTo(18, 6); g.lineTo(6, 6); g.lineTo(6, 18); g.lineTo(-6, 18); g.lineTo(-6, 6); g.lineTo(-18, 6); g.lineTo(-18, -6); g.lineTo(-6, -6); g.closePath(); }
+    if (ab === 'flare') { g.arc(0, 0, 6, 0, Math.PI * 2); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; g.moveTo(Math.cos(a) * 11, Math.sin(a) * 11); g.lineTo(Math.cos(a) * 20, Math.sin(a) * 20); } }
+    if (ab === 'bombard') { g.arc(0, 0, 16, 0, Math.PI * 2); g.moveTo(-22, 0); g.lineTo(-8, 0); g.moveTo(22, 0); g.lineTo(8, 0); g.moveTo(0, -22); g.lineTo(0, -8); g.moveTo(0, 22); g.lineTo(0, 8); }
+    if (ab === 'bulwark') { g.moveTo(0, -20); g.lineTo(16, -12); g.lineTo(14, 6); g.lineTo(0, 20); g.lineTo(-14, 6); g.lineTo(-16, -12); g.closePath(); g.moveTo(0, -10); g.lineTo(0, 10); }
+    if (ab === 'jam') { g.arc(0, 0, 18, 0, Math.PI * 2); g.moveTo(-13, -13); g.lineTo(13, 13); g.moveTo(-14, 4); g.lineTo(-6, -4); g.lineTo(2, 4); g.lineTo(10, -4); }
+    if (ab === 'prism') { g.moveTo(0, -20); g.lineTo(17, 12); g.lineTo(-17, 12); g.closePath(); g.moveTo(-22, -2); g.lineTo(-4, -2); g.moveTo(6, 0); g.lineTo(22, -8); g.moveTo(6, 2); g.lineTo(22, 6); }
+    if (ab === 'scramble' || ab === 'swarm' || ab === 'bloom') { for (const [x, y] of [[0, -12], [-12, 8], [12, 8]]) { g.moveTo(x, y - 7); g.lineTo(x + 6, y + 5); g.lineTo(x, y + 2); g.lineTo(x - 6, y + 5); g.closePath(); } if (ab === 'swarm') { g.moveTo(-20, -20); g.lineTo(-14, -14); g.moveTo(20, -20); g.lineTo(14, -14); } if (ab === 'bloom') { g.moveTo(10, 0); g.arc(0, 0, 21, 0, Math.PI * 2); } }
     g.stroke(); return c.toDataURL();
   };
   const cmdIcon = (k) => {
@@ -107,7 +116,7 @@ export function createUI(ctx) {
     let best = null, bs = Infinity;
     for (const e of sim.entities) {
       const vis = e.side === me || visibleTo(sim, e, me) || (e.kind === 'station' && e.everSeen[me]);
-      if (!vis) continue;
+      if (!vis || (e.side === me && !selectable(e))) continue;
       const d = Math.hypot(e.x - p.x, e.z - p.z), lim = e.def.r * (e.kind === 'ship' ? 1.6 : 1.1) + 10 + slop;
       if (d < lim && d / lim < bs) { bs = d / lim; best = e; }
     }
@@ -151,8 +160,8 @@ export function createUI(ctx) {
     if (st.length && !units.some(u => u.kind === 'ship')) { view.marker(p.x, p.z, pal.trim); toast('Rally point set'); }
   }
 
-  function doAbility(pt) {
-    const us = mineSel().filter(u => abilityOf(sim, u));
+  function doAbility(pt, only) {
+    const us = mineSel().filter(u => abilityOf(sim, u) && (!only || abilityOf(sim, u) === only));
     let used = 0;
     for (const u of us) {
       const ab = abilityOf(sim, u);
@@ -162,14 +171,20 @@ export function createUI(ctx) {
     }
     if (!used) deny(us.length ? 'Ability is recharging' : 'No ability selected');
   }
-  function abilityKey() {
-    const us = mineSel().filter(u => abilityOf(sim, u) && u.acd <= 0);
+  // Q uses every ready ability in the selection; an ability button uses only its own
+  function abilityKey(only) {
+    const us = mineSel().filter(u => abilityOf(sim, u) && u.acd <= 0 && (!only || abilityOf(sim, u) === only));
     if (!us.length) { deny('Ability is recharging'); return; }
-    const needsPoint = us.some(u => ABILITIES[abilityOf(sim, u)].target === 'point');
-    if (needsPoint) { mode = { kind: 'ability' }; toast(lastInput === 'touch' ? 'Tap where to jump' : 'Choose where to jump'); }
-    else doAbility(null);
+    const aimed = us.map(u => abilityOf(sim, u)).find(ab => ABILITIES[ab].target === 'point');
+    if (aimed) {
+      // abilities that need no aim go off now; the aimed ones wait for a spot
+      if (!only) doAbilityNow(us);
+      mode = { kind: 'ability', only: only || null };
+      toast((lastInput === 'touch' ? 'Tap ' : 'Choose ') + AIM_TEXT[aimed]);
+    } else doAbility(null, only);
     buildCmd();
   }
+  function doAbilityNow(us) { for (const u of us) if (ABILITIES[abilityOf(sim, u)].target !== 'point') useAbility(sim, u, null); }
   function stanceToggle() {
     const us = mineSel().filter(u => u.kind === 'ship' && u.def.weapons.length);
     if (!us.length) return;
@@ -208,7 +223,7 @@ export function createUI(ctx) {
         const holders = ships.filter(u => abilityOf(sim, u) === ab);
         const ready = holders.some(u => u.acd <= 0);
         const cdFrac = ready ? 0 : Math.min(...holders.map(u => u.acd)) / ABILITIES[ab].cd;
-        out.push({ id: 'ab_' + ab, key: 'Q', img: abIcon(ab), label: ABILITIES[ab].name, desc: ABILITIES[ab].desc + ' Recharge ' + ABILITIES[ab].cd + 's.', cd: cdFrac, act: abilityKey });
+        out.push({ id: 'ab_' + ab, key: abs.length > 1 ? '' : 'Q', img: abIcon(ab), label: ABILITIES[ab].name, desc: ABILITIES[ab].desc + ' Recharge ' + ABILITIES[ab].cd + 's.' + (abs.length > 1 ? ' Q uses every ready ability.' : ''), cd: cdFrac, act: () => abilityKey(ab) });
       }
       return out;
     }
@@ -229,12 +244,18 @@ export function createUI(ctx) {
   }
   function shipDesc(t) {
     const d = TYPES[t];
-    const ab = d.ability === 'lancer' ? ABILITIES[F.lancerAbility] : d.ability ? ABILITIES[d.ability] : null;
-    const base = { constructor: 'Builds stations.', harvester: 'Mines aether from moons and carries it home.' }[t] || `${d.cls}. Hull ${d.hp}, shields ${d.shield}.`;
+    const ab = d.ability === 'lancer' || d.ability === 'faction' ? ABILITIES[F.abilities[t]] : d.ability ? ABILITIES[d.ability] : null;
+    const role = {
+      scout: 'Fast and far-sighted, lightly armed.',
+      support: F.support,
+      artillery: 'Long-range torpedoes. Needs other ships to spot targets for it.',
+      carrier: `Launches up to ${F.wing} ${F.names.fighter} fighters, and grows new ones over time.`
+    }[t];
+    const base = { constructor: 'Builds stations.', harvester: 'Mines aether from moons and carries it home.' }[t] || `${d.cls}. Hull ${d.hp}, shields ${d.shield}.` + (role ? ' ' + role : '');
     return base + (ab ? ' Ability: ' + ab.name + '.' : '');
   }
   function buildDesc(b) {
-    return { refinery: 'Drop-off point for mining ships. Comes with a free mining ship. Build it near a moon.', shipyard: 'Builds warships.', lab: 'Unlocks the battlecruiser and researches upgrades.', turret: 'Armed defence platform.', habitat: 'Adds crew over time.', starbase: 'Another headquarters: builds workers, adds crew, accepts aether.' }[b];
+    return { refinery: 'Drop-off point for mining ships. Comes with a free mining ship. Build it near a moon.', shipyard: 'Builds warships.', lab: 'Unlocks the battlecruiser, siege ship and carrier, and researches upgrades.', turret: 'Armed defence platform.', habitat: 'Adds crew over time.', starbase: 'Another headquarters: builds workers, adds crew, accepts aether.' }[b];
   }
   function produce(item) {
     for (const st of mineSel().filter(s => s.kind === 'station')) {
@@ -319,7 +340,7 @@ export function createUI(ctx) {
     }
     if (e.def.role === 'build') return e.building ? 'Constructing' : e.order && e.order.type === 'build' ? 'Flying to build site' : e.order ? 'Moving' : 'Idle';
     const ab = abilityOf(sim, e);
-    const abTxt = ab ? ` · ${ABILITIES[ab].name} <em>${e.acd > 0 ? Math.ceil(e.acd) + 's' : 'ready'}</em>` : '';
+    const abTxt = (ab ? ` · ${ABILITIES[ab].name} <em>${e.acd > 0 ? Math.ceil(e.acd) + 's' : 'ready'}</em>` : '') + (e.def.hangar ? ` · wing <em>${wingOf(sim, e).length}/${wingSize(sim, e)}</em>` : '');
     const st = e.target ? 'Engaging' : e.order ? (e.order.type === 'amove' ? 'Attack-moving' : 'Moving') : e.stance === 'hold' ? 'Holding' : 'Idle';
     return st + abTxt;
   }
@@ -334,7 +355,7 @@ export function createUI(ctx) {
       return;
     }
     if (!list.length) {
-      el.innerHTML = `<div class="info"><h3 style="color:${F.color}">${esc(F.name)}</h3><div class="stat">${lastInput === 'touch' ? 'Tap a ship or station. With ships selected, tap to give orders.' : 'Drag to select ships. Click a station to build. Right-click to give orders.'}</div><div class="stat">${sim.entities.filter(e => e.side === me && e.kind === 'ship').length} ships · ${sim.entities.filter(e => e.side === me && e.kind === 'station').length} stations</div></div>`;
+      el.innerHTML = `<div class="info"><h3 style="color:${F.color}">${esc(F.name)}</h3><div class="stat">${lastInput === 'touch' ? 'Tap a ship or station. With ships selected, tap to give orders.' : 'Drag to select ships. Click a station to build. Right-click to give orders.'}</div><div class="stat">${sim.entities.filter(e => e.side === me && e.kind === 'ship' && selectable(e)).length} ships · ${sim.entities.filter(e => e.side === me && e.kind === 'station').length} stations</div></div>`;
       return;
     }
     if (list.length === 1) {
@@ -376,7 +397,7 @@ export function createUI(ctx) {
     { t: () => `Your ${F.names.harvester}s are mining aether. ${lastInput === 'touch' ? 'Select one and tap a moon' : 'Right-click a moon with them'} to choose another.`, done: () => sim.sides[me].stats.mined > 400 },
     { t: () => `Select your ${F.names.constructor} and build a ${F.names.shipyard}${lastInput === 'touch' ? '' : ' (Y)'}.`, done: () => hasBuilt(sim, me, 'shipyard') },
     { t: () => `Build a ${F.names.refinery}${lastInput === 'touch' ? '' : ' (R)'} beside a moon to mine faster.`, done: () => hasBuilt(sim, me, 'refinery') },
-    { t: () => `Build warships at the ${F.names.shipyard}. A ${F.names.lab}${lastInput === 'touch' ? '' : ' (L)'} unlocks the ${F.names.basilisk}.`, done: () => sim.entities.filter(e => e.side === me && e.kind === 'ship' && e.def.weapons.length).length >= 6 },
+    { t: () => `Build warships at the ${F.names.shipyard}. A ${F.names.lab}${lastInput === 'touch' ? '' : ' (L)'} unlocks the ${F.names.artillery}, ${F.names.basilisk} and ${F.names.carrier}.`, done: () => sim.entities.filter(e => e.side === me && e.kind === 'ship' && e.def.weapons.length && selectable(e)).length >= 6 },
     { t: 'Find and destroy every enemy station and construction ship.', done: () => false }
   ];
   function renderGoals() {
@@ -590,26 +611,26 @@ export function createUI(ctx) {
     } else if (mode.kind === 'amove') {
       const ships = mineSel().filter(u => u.kind === 'ship');
       orderMove(sim, ships, p.x, p.z, true); view.marker(p.x, p.z, '#ff5a6e'); audio.play('ui'); mode = null;
-    } else if (mode.kind === 'ability') { doAbility(p); mode = null; }
+    } else if (mode.kind === 'ability') { doAbility(p, mode.only); mode = null; }
     buildCmd();
   }
   function selectType(t) {
     const r = canvas.getBoundingClientRect();
-    setSel(sim.entities.filter(e => e.side === me && e.type === t.type).filter(e => { const p = view.worldToScreen(e.x, 0, e.z); return p.x > 0 && p.y > 0 && p.x < r.width && p.y < r.height; }));
+    setSel(sim.entities.filter(e => e.side === me && e.type === t.type && selectable(e)).filter(e => { const p = view.worldToScreen(e.x, 0, e.z); return p.x > 0 && p.y > 0 && p.x < r.width && p.y < r.height; }));
   }
   function selectMoon(m) { sel.clear(); sel.add(m.id); buildCmd(); renderSel(true); }
   // select what is inside a screen rectangle (client coordinates): ships first, else one station
   function boxSelect(ax, ay, bx, by, add) {
     const r = canvas.getBoundingClientRect();
     const x0 = Math.min(ax, bx) - r.left, x1 = Math.max(ax, bx) - r.left, y0 = Math.min(ay, by) - r.top, y1 = Math.max(ay, by) - r.top;
-    const inBox = sim.entities.filter(e => e.side === me).filter(e => { const p = view.worldToScreen(e.x, e.kind === 'ship' ? 6 : 0, e.z); return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1; });
+    const inBox = sim.entities.filter(e => e.side === me && selectable(e)).filter(e => { const p = view.worldToScreen(e.x, e.kind === 'ship' ? 6 : 0, e.z); return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1; });
     let pickd = inBox.filter(e => e.kind === 'ship');
     if (!pickd.length) pickd = inBox.slice(0, 1);
     if (add) pickd = [...selected().filter(e => e.side === me), ...pickd];
     setSel(pickd);
   }
   function selectArmy() {
-    const army = sim.entities.filter(e => e.side === me && e.kind === 'ship' && e.def.weapons.length);
+    const army = sim.entities.filter(e => e.side === me && e.kind === 'ship' && e.def.weapons.length && selectable(e));
     if (!army.length) { deny('You have no warships yet'); return; }
     setSel(army); audio.play('ui');
   }
@@ -817,7 +838,7 @@ export function createUI(ctx) {
     $('tbNorth').hidden = Math.abs(Math.atan2(Math.sin(view.cam.yaw || 0), Math.cos(view.cam.yaw || 0))) < 0.02;
     const needle = $('tbNorth').firstElementChild;
     if (needle) needle.style.transform = `rotate(${((view.cam.yaw || 0) * 180 / Math.PI).toFixed(1)}deg)`;
-    $('tbArmy').classList.toggle('off', !sim.entities.some(e => e.side === me && e.kind === 'ship' && e.def.weapons.length));
+    $('tbArmy').classList.toggle('off', !sim.entities.some(e => e.side === me && e.kind === 'ship' && e.def.weapons.length && selectable(e)));
   }
 
   // ---------- sim events relevant to the HUD ----------

@@ -27,6 +27,7 @@ for (const fac of Object.keys(FACTIONS)) {
     wait: () => {},
     produce: () => { const y = mine('shipyard')[0]; enqueue(sim, y, 'warden'); enqueue(sim, y, 'warden'); },
     ability: () => { const l = mine('lancer')[0]; useAbility(sim, l, { x: l.x + 200, z: l.z - 100 }); },
+    fleet: () => tut.next(),
     shields: () => tut.next(),
     attack: () => { const t = sim.entities.find(e => e.side === 1 && e.type === 'turret'); if (t) orderAttack(sim, sim.entities.filter(e => e.side === 0 && e.kind === 'ship' && e.def.weapons.length), t); },
     win: () => { const t = sim.entities.find(e => e.side === 1 && e.type === 'refinery'); if (t) orderAttack(sim, sim.entities.filter(e => e.side === 0 && e.kind === 'ship' && e.def.weapons.length), t); }

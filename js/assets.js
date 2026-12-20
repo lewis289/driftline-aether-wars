@@ -315,21 +315,36 @@ export const SHIP_OUTLINES = {
     harvester: [[1.0, 0], [0.95, 0.18], [0.55, 0.22], [0.45, 0.6], [-0.4, 0.62], [-0.9, 0.35], [-0.95, 0]],
     lancer: [[1.25, 0], [0.4, 0.16], [-0.35, 0.62], [-0.65, 0.62], [-0.5, 0.18], [-0.8, 0.12], [-0.8, 0]],
     warden: [[1.2, 0], [0.55, 0.22], [0.05, 0.3], [-0.45, 0.78], [-0.75, 0.74], [-0.6, 0.25], [-0.9, 0.2], [-0.9, 0]],
-    basilisk: [[1.25, 0], [0.8, 0.18], [0.3, 0.26], [0.05, 0.62], [-0.55, 0.7], [-0.7, 0.3], [-0.95, 0.28], [-0.95, 0]]
+    basilisk: [[1.25, 0], [0.8, 0.18], [0.3, 0.26], [0.05, 0.62], [-0.55, 0.7], [-0.7, 0.3], [-0.95, 0.28], [-0.95, 0]],
+    scout: [[1.35, 0], [0.3, 0.12], [-0.3, 0.45], [-0.55, 0.45], [-0.4, 0.1], [-0.7, 0.08], [-0.7, 0]],
+    support: [[1.0, 0], [0.7, 0.25], [0.2, 0.35], [0.0, 0.7], [-0.4, 0.75], [-0.55, 0.35], [-0.85, 0.3], [-0.85, 0]],
+    artillery: [[1.45, 0], [0.6, 0.08], [0.4, 0.25], [-0.2, 0.32], [-0.4, 0.6], [-0.75, 0.6], [-0.7, 0.25], [-0.95, 0.2], [-0.95, 0]],
+    carrier: [[1.1, 0], [0.95, 0.4], [0.5, 0.5], [-0.1, 0.5], [-0.3, 0.75], [-0.8, 0.75], [-0.85, 0.4], [-1.0, 0.35], [-1.0, 0]],
+    fighter: [[1.0, 0], [0.0, 0.25], [-0.6, 0.7], [-0.8, 0.6], [-0.6, 0]]
   },
   vashkar: {
     constructor: [[0.85, 0], [0.55, 0.15], [0.85, 0.5], [0.2, 0.45], [-0.5, 0.6], [-0.9, 0.2], [-0.75, 0]],
     harvester: [[1.05, 0], [0.55, 0.12], [1.0, 0.42], [0.3, 0.5], [-0.3, 0.7], [-0.85, 0.4], [-0.95, 0]],
     lancer: [[1.15, 0], [0.25, 0.14], [0.55, 0.45], [-0.15, 0.32], [-0.6, 0.72], [-0.8, 0.6], [-0.45, 0.15], [-0.9, 0.08], [-0.9, 0]],
     warden: [[1.2, 0], [0.4, 0.2], [0.7, 0.55], [0.0, 0.45], [-0.3, 0.85], [-0.8, 0.7], [-0.55, 0.22], [-0.95, 0.15], [-0.95, 0]],
-    basilisk: [[1.3, 0], [0.7, 0.14], [0.95, 0.5], [0.35, 0.42], [0.1, 0.8], [-0.5, 0.95], [-0.75, 0.45], [-1.0, 0.3], [-1.0, 0]]
+    basilisk: [[1.3, 0], [0.7, 0.14], [0.95, 0.5], [0.35, 0.42], [0.1, 0.8], [-0.5, 0.95], [-0.75, 0.45], [-1.0, 0.3], [-1.0, 0]],
+    scout: [[1.2, 0], [0.3, 0.1], [0.6, 0.35], [-0.2, 0.25], [-0.5, 0.55], [-0.7, 0.4], [-0.5, 0.1], [-0.8, 0]],
+    support: [[1.0, 0], [0.4, 0.2], [0.75, 0.6], [0.1, 0.5], [-0.3, 0.75], [-0.75, 0.5], [-0.6, 0.2], [-0.9, 0]],
+    artillery: [[1.5, 0], [0.5, 0.1], [0.6, 0.3], [0.1, 0.3], [-0.1, 0.7], [-0.6, 0.55], [-0.5, 0.2], [-0.95, 0.15], [-0.95, 0]],
+    carrier: [[1.15, 0], [0.6, 0.2], [1.0, 0.55], [0.3, 0.6], [0.1, 0.95], [-0.5, 0.85], [-0.4, 0.45], [-0.85, 0.5], [-1.05, 0.2], [-1.05, 0]],
+    fighter: [[1.0, 0], [0.2, 0.15], [0.5, 0.6], [-0.4, 0.35], [-0.7, 0]]
   },
   choir: {
     constructor: [[0.8, 0], [0.3, 0.42], [-0.2, 0.3], [-0.55, 0.55], [-0.85, 0]],
     harvester: [[0.95, 0], [0.6, 0.3], [0.75, 0.62], [0.05, 0.45], [-0.6, 0.6], [-0.95, 0]],
     lancer: [[1.3, 0], [0.1, 0.22], [-0.2, 0.7], [-0.5, 0.25], [-0.85, 0]],
     warden: [[1.25, 0], [0.45, 0.3], [0.2, 0.85], [-0.2, 0.4], [-0.55, 0.7], [-0.75, 0.2], [-1.0, 0]],
-    basilisk: [[1.35, 0], [0.65, 0.3], [0.5, 0.95], [0.05, 0.5], [-0.3, 1.0], [-0.6, 0.45], [-0.85, 0.6], [-1.05, 0]]
+    basilisk: [[1.35, 0], [0.65, 0.3], [0.5, 0.95], [0.05, 0.5], [-0.3, 1.0], [-0.6, 0.45], [-0.85, 0.6], [-1.05, 0]],
+    scout: [[1.3, 0], [0.2, 0.18], [-0.3, 0.5], [-0.45, 0.15], [-0.8, 0]],
+    support: [[1.0, 0], [0.5, 0.45], [0.0, 0.3], [-0.3, 0.75], [-0.7, 0.3], [-0.9, 0]],
+    artillery: [[1.55, 0], [0.6, 0.15], [0.3, 0.55], [-0.1, 0.25], [-0.5, 0.6], [-0.95, 0]],
+    carrier: [[1.2, 0], [0.7, 0.45], [0.6, 1.0], [0.1, 0.6], [-0.25, 1.05], [-0.55, 0.5], [-0.8, 0.8], [-1.05, 0]],
+    fighter: [[1.0, 0], [0.0, 0.45], [-0.4, 0.2], [-0.8, 0]]
   }
 };
 
@@ -352,7 +367,7 @@ function makeChoirShip(type, r) {
   // heart gem
   const heart = crystal(r * 0.17, r * 0.42, M.glass); heart.position.set(s * 0.05, r * 0.32, 0); g.add(heart);
   // shards fanning out of the wings
-  const nSh = { constructor: 2, harvester: 2, lancer: 2, warden: 4, basilisk: 6 }[type];
+  const nSh = { constructor: 2, harvester: 2, lancer: 2, warden: 4, basilisk: 6, scout: 2, support: 4, artillery: 2, carrier: 6, fighter: 0 }[type];
   for (let i = 0; i < nSh; i++) {
     const side = i % 2 ? 1 : -1, k = Math.floor(i / 2);
     const sh = crystal(r * 0.09, r * (0.7 - k * 0.12), k === 0 ? M.trim : M.hull);
@@ -362,7 +377,7 @@ function makeChoirShip(type, r) {
   // no engines: a trailing song-light
   const tailX = Math.min(...out.map(p => p[0])) * s;
   const engines = [];
-  const nEng = type === 'basilisk' ? 2 : 1;
+  const nEng = type === 'basilisk' || type === 'carrier' ? 2 : 1;
   for (let i = 0; i < nEng; i++) {
     const z = nEng === 1 ? 0 : (i - 0.5) * r * 0.5;
     const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(r * 0.13, 0), M.engine); orb.position.set(tailX + r * 0.05, 0, z); g.add(orb);
@@ -379,6 +394,30 @@ function makeChoirShip(type, r) {
     const crown = new THREE.Group(); crown.position.set(-s * 0.15, r * 0.3, 0); g.add(crown);
     const n = type === 'basilisk' ? 5 : 3;
     for (let i = 0; i < n; i++) { const c = crystal(r * 0.07, r * 0.55, M.trim); c.rotation.x = (i - (n - 1) / 2) * 0.35; c.position.y = r * 0.15; crown.add(c); }
+  }
+  if (type === 'scout') {
+    // one tall listening spire
+    const a = crystal(r * 0.08, r * 0.9, M.trim); a.position.set(-s * 0.05, r * 0.45, 0); g.add(a);
+  }
+  if (type === 'support') {
+    // a halo of small singing crystals around the hull
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2, c = crystal(r * 0.06, r * 0.28, i % 2 ? M.trim : M.glass);
+      c.position.set(Math.cos(a) * r * 0.85, r * 0.2, Math.sin(a) * r * 0.85); c.rotation.set(Math.sin(a) * 0.6, 0, -Math.cos(a) * 0.6); g.add(c);
+    }
+  }
+  if (type === 'artillery') {
+    // a long crystal lance along the keel
+    const l = crystal(r * 0.12, s * 1.9, M.trim); l.rotation.z = -Math.PI / 2; l.position.set(s * 0.35, r * 0.18, 0); g.add(l);
+    const b = crystal(r * 0.2, r * 0.5, M.glass); b.position.set(-s * 0.3, r * 0.25, 0); g.add(b);
+  }
+  if (type === 'carrier') {
+    const crown = new THREE.Group(); crown.position.set(-s * 0.25, r * 0.25, 0); g.add(crown);
+    for (let i = 0; i < 5; i++) { const c = crystal(r * 0.06, r * 0.5, M.trim); c.rotation.x = (i - 2) * 0.32; c.position.y = r * 0.12; crown.add(c); }
+    // seed pods along both flanks, where the seedlings grow
+    for (const z of [-1, 1]) for (let i = 0; i < 3; i++) {
+      const pod = new THREE.Mesh(new THREE.IcosahedronGeometry(r * 0.09, 0), M.engine); pod.position.set(s * (0.35 - i * 0.3), r * 0.08, z * r * (0.55 + i * 0.08)); g.add(pod);
+    }
   }
   return { group: g, engines };
 }
@@ -467,7 +506,7 @@ export function makeShip(type, faction, r) {
   // engines
   const tailX = Math.min(...out.map(p => p[0])) * s;
   const engines = [];
-  const nEng = type === 'basilisk' ? 3 : type === 'warden' ? 2 : type === 'lancer' ? 2 : 1;
+  const nEng = { basilisk: 3, carrier: 3, warden: 2, lancer: 2, support: 2, artillery: 2 }[type] || 1;
   for (let i = 0; i < nEng; i++) {
     const z = nEng === 1 ? 0 : (i - (nEng - 1) / 2) * r * 0.45;
     const nac = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.12, r * 0.15, r * 0.5, 8), M.dark);
@@ -494,9 +533,32 @@ export function makeShip(type, faction, r) {
       t.rotation.z = Math.PI / 2; t.position.set(s * 0.35, r * 0.18, z * r * 0.35); g.add(t);
     }
   }
-  if (faction === 'vashkar') {
+  if (type === 'scout') {
+    // sensor mast and dish
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.03, r * 0.03, r * 0.5, 5), M.dark); mast.position.set(s * 0.05, r * 0.4, 0); g.add(mast);
+    const dish = new THREE.Mesh(new THREE.TorusGeometry(r * 0.18, r * 0.04, 5, 14), M.trim); dish.position.set(s * 0.05, r * 0.65, 0); dish.rotation.y = Math.PI / 2; g.add(dish);
+  }
+  if (type === 'support') {
+    // projector ring around the hull
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 0.85, r * 0.04, 6, faction === 'solari' ? 32 : 6), M.trim); ring.rotation.x = Math.PI / 2; ring.position.y = r * 0.12; g.add(ring);
+    for (const z of [-1, 1]) { const p = new THREE.Mesh(new THREE.SphereGeometry(r * 0.12, 8, 6), M.glass); p.position.set(-s * 0.2, r * 0.12, z * r * 0.85); g.add(p); }
+  }
+  if (type === 'artillery') {
+    // one long spinal gun
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.07, r * 0.11, s * 1.5, 8), M.dark); barrel.rotation.z = Math.PI / 2; barrel.position.set(s * 0.55, r * 0.25, 0); g.add(barrel);
+    const muzzle = new THREE.Mesh(new THREE.TorusGeometry(r * 0.1, r * 0.03, 5, 10), M.trim); muzzle.rotation.y = Math.PI / 2; muzzle.position.set(s * 1.3, r * 0.25, 0); g.add(muzzle);
+    const breech = new THREE.Mesh(new THREE.BoxGeometry(r * 0.5, r * 0.25, r * 0.35), M.hull); breech.position.set(-s * 0.2, r * 0.3, 0); g.add(breech);
+  }
+  if (type === 'carrier') {
+    // flight deck with runway lights and a hangar mouth at the stern
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(s * 1.5, r * 0.06, r * 0.55), M.dark); deck.position.set(0, r * 0.25, 0); g.add(deck);
+    for (const z of [-1, 1]) { const strip = new THREE.Mesh(new THREE.BoxGeometry(s * 1.4, r * 0.02, r * 0.03), M.trim); strip.position.set(0, r * 0.29, z * r * 0.2); g.add(strip); }
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(r * 0.3, r * 0.35, r * 0.15), M.hull); tower.position.set(-s * 0.3, r * 0.45, r * 0.35); g.add(tower);
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(r * 0.08, r * 0.14, r * 0.4), M.trim); mouth.position.set(s * 0.82, r * 0.17, 0); g.add(mouth);
+  }
+  if (faction === 'vashkar' && type !== 'fighter') {
     // spines along the back
-    for (let i = 0; i < (type === 'basilisk' ? 4 : 2); i++) {
+    for (let i = 0; i < (type === 'basilisk' || type === 'carrier' ? 4 : 2); i++) {
       const c = new THREE.Mesh(new THREE.ConeGeometry(r * 0.08, r * 0.45, 4), M.dark);
       c.position.set(-s * 0.1 - i * r * 0.28, r * 0.35, 0); c.rotation.z = 0.6; g.add(c);
     }

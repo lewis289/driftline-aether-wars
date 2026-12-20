@@ -113,6 +113,11 @@ export function tutorialSteps(sim, me = 0, opts = {}) {
       dom: '#cmd [data-id^="ab_"]'
     },
     {
+      id: 'fleet', info: true, title: 'The rest of your fleet',
+      text: `Your ${N.shipyard} builds more than frigates and destroyers. ${N.scout} scouts are fast and see far, and their ${ABILITIES.flare.name} lights up a distant spot. ${N.support} support ships boost the ships around them. ${F.support} Once you have a ${N.lab}, you can add ${N.artillery} siege ships that shell targets from long range, ${N.basilisk} battlecruisers, and ${N.carrier} carriers that launch their own fighters. ${touch ? 'Press and hold' : 'Point at'} any ${N.shipyard} button to read what it does.`,
+      point: (t) => at(ofType('shipyard'), 120)
+    },
+    {
       id: 'shields', info: true, title: 'Shields and the Ion Veil',
       text: 'Ships and stations have shields (the blue bar) that soak up damage first and recharge after five seconds out of combat. Inside the purple Ion Veil at the centre of the map, shields stop working. Asteroid fields slow ships down, and dust clouds cut how far ships can see.',
       point: () => [{ x: 0, z: 0, r: 420 }]

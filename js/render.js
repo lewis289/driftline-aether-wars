@@ -554,7 +554,7 @@ export function createView(canvas, sim, me, opts = {}) {
         if (e.built && v.glows.length) { const b = v.glows[v.glows.length - 1]; b.material.opacity = 0.35 + 0.2 * Math.sin(t * 2 + v.bob); }
       }
       // shields, with the ripple facing where the last shot came from
-      const sf = e.fx.shieldFlash;
+      const sf = Math.max(e.fx.shieldFlash, e.bulwarkT > sim.time ? 0.45 : 0);
       if (sf > 0) {
         const u = v.shield.material.uniforms;
         v.shield.visible = true; u.uA.value = Math.min(1, sf) * 0.9; u.uT.value = t;
@@ -604,7 +604,7 @@ export function createView(canvas, sim, me, opts = {}) {
         const hr = ev.shield ? ev.tr * 1.15 : ev.tr * 0.4;
         const hx = ev.x2 + Math.cos(a) * hr, hz = ev.z2 + Math.sin(a) * hr;
         const sy = src && src.kind === 'station' ? src.def.r * 0.3 : 7;
-        beamFx(sx, sy, sz, hx, 7, hz, fpal.beam, src && src.type === 'basilisk' ? 2.6 : 1.7);
+        beamFx(sx, sy, sz, hx, 7, hz, fpal.beam, src && src.type === 'basilisk' ? 2.6 : src && src.type === 'fighter' ? 0.9 : 1.7);
         flash(sx, sy, sz, 26, fpal.beam, 0.12);
         flash(hx, 7, hz, ev.shield ? 34 : 26, ev.shield ? PALETTE[sim.sides[1 - ev.side].faction].shield : '#ffb35a', 0.18);
         emit(hx, 7, hz, ev.shield ? 4 : 7, { color: ev.shield ? PALETTE[sim.sides[1 - ev.side].faction].shield : '#ffb35a', color2: '#ffffff', speed: 80, life: 0.45, size: 9 });
@@ -644,6 +644,42 @@ export function createView(canvas, sim, me, opts = {}) {
       } else if (ev.e === 'overcharge') {
         const u = sim.byId.get(ev.id); if (u && visAt(u.x, u.z)) { flash(u.x, 8, u.z, u.def.r * 5, fpal.shield, 0.6); flash(u.x, 2, u.z, u.def.r * 6, fpal.shield, 0.6, true); sound('shield', u.x, u.z); }
       } else if (ev.e === 'barrage') { const u = sim.byId.get(ev.id); if (u && visAt(u.x, u.z)) sound('barrage', u.x, u.z); }
+      else if (ev.e === 'flare') {
+        if (ev.side !== me && !visAt(ev.x, ev.z)) continue;
+        // a bright shell arcs out and bursts into a slowly fading ring of light
+        const n = 14; for (let i = 0; i <= n; i++) { const k = i / n; emit(ev.x1 + (ev.x - ev.x1) * k, 20 + Math.sin(k * Math.PI) * 60, ev.z1 + (ev.z - ev.z1) * k, 1, { color: fpal.trim, color2: '#ffffff', speed: 5, life: 0.4 + k * 0.4, size: 10, drag: 3 }); }
+        flash(ev.x, 30, ev.z, ev.r * 1.1, '#ffffff', 0.6); flash(ev.x, 2, ev.z, ev.r * 2, fpal.trim, 1.6, true);
+        emit(ev.x, 30, ev.z, 30, { color: fpal.trim, color2: '#ffffff', speed: ev.r * 0.6, life: 1.4, size: 9, drag: 2 });
+        if (ev.side === me) sound('jump', ev.x1, ev.z1);
+      } else if (ev.e === 'bombard') {
+        const u = sim.byId.get(ev.id);
+        if (u && visAt(u.x, u.z)) { flash(u.x + Math.cos(u.rot) * u.def.r * 1.4, 10, u.z + Math.sin(u.rot) * u.def.r * 1.4, 70, fpal.torp, 0.25); sound('torp', u.x, u.z); }
+        // warning ring where the shells will land, for whoever can see the spot
+        if (ev.side === me || visAt(ev.x, ev.z)) flash(ev.x, 1, ev.z, ev.r * 2, ev.side === me ? fpal.torp : '#ff5a6e', ev.delay, true);
+      } else if (ev.e === 'strike') {
+        if (!visAt(ev.x, ev.z) && ev.side !== me) continue;
+        for (let i = 0; i < 5; i++) { const a = i * 1.26, d = i ? ev.r * 0.55 : 0; explode(ev.x + Math.cos(a) * d, ev.z + Math.sin(a) * d, 14, false, fpal.torp); }
+        flash(ev.x, 2, ev.z, ev.r * 2.4, '#ffb35a', 0.5, true);
+        sound('boom', ev.x, ev.z);
+      } else if (ev.e === 'bulwark' || ev.e === 'prism') {
+        if (!visAt(ev.x, ev.z)) continue;
+        flash(ev.x, 3, ev.z, ev.r * 2.1, fpal.shield, 0.8, true); flash(ev.x, 8, ev.z, ev.r * 0.6, '#ffffff', 0.3);
+        emit(ev.x, 8, ev.z, 26, { color: fpal.shield, color2: fpal.trim, speed: ev.r * 1.1, life: 0.6, size: 8, flat: true, drag: 3 });
+        for (const id of ev.ids || []) { const u = sim.byId.get(id); if (u) flash(u.x, 8, u.z, u.def.r * 3.5, fpal.shield, 0.5); }
+        sound('shield', ev.x, ev.z);
+      } else if (ev.e === 'jam') {
+        if (!visAt(ev.x, ev.z)) continue;
+        flash(ev.x, 4, ev.z, ev.r * 2.2, '#ff4d6a', 0.8, true);
+        emit(ev.x, 8, ev.z, 36, { color: '#ff8a9c', color2: '#b78cff', speed: ev.r * 1.5, life: 0.7, size: 8, flat: true, drag: 3 });
+        sound('ion', ev.x, ev.z);
+      } else if (ev.e === 'scramble' || ev.e === 'bloom' || ev.e === 'swarm') {
+        const u = sim.byId.get(ev.id); if (!u || !visAt(u.x, u.z)) continue;
+        flash(u.x, 6, u.z, u.def.r * 4, fpal.trim, 0.6, true); flash(u.x, 10, u.z, u.def.r * 2.5, fpal.engine, 0.35);
+        for (const id of ev.ids || []) { const f = sim.byId.get(id); if (f) flash(f.x, 8, f.z, 40, fpal.engine, 0.4); }
+        sound(ev.e === 'bloom' ? 'mend' : 'barrage', u.x, u.z);
+      } else if (ev.e === 'launch') {
+        const f = sim.byId.get(ev.id); if (f && visAt(f.x, f.z)) flash(f.x, 8, f.z, 28, fpal.engine, 0.3);
+      }
     }
   }
 

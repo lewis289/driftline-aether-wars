@@ -13,14 +13,15 @@ textures, effects are particles and shaders, sounds are WebAudio synths.
 - `js/render.js` – three.js scene: sky baked once into a cube map, distant planets, nebulae, in-play planets and asteroid fields,
   effects (beams, trails, explosions with smoke, debris and light flashes, shield ripples), fog plane, and a small bloom pipeline.
   The FX button switches between high and low effects; the game drops to low by itself if the first seconds run slowly.
-- `js/tutorial.js` – the Training run: 15 interactive steps that wait for the player to do each thing (Node-testable).
+- `js/tutorial.js` – the Training run: 16 interactive steps that wait for the player to do each thing (Node-testable).
 - `js/ui.js` – HUD, selection, orders, hotkeys, touch input, minimap, overlays.
 - `js/touch.js` – touch gestures (tap, double tap, press and hold, drag, pinch, twist) as pure logic, plus the touch help list.
 - `js/audio.js` – synthesised sound effects.
 - `js/main.js` – menu, game loop (fixed 30 Hz simulation with interpolated rendering), tutorial panel, end screens.
 - `tests/` – `node tests/layout.test.mjs`, `node tests/tutorial.test.mjs`, `node tests/skirmish.test.mjs [games]`,
-  `node tests/touch.test.mjs` (gestures, camera turn maths, touch wording, page ids) and `node tests/ui-smoke.test.mjs`
-  (drives the HUD with touch and mouse against a stand-in page).
+  `node tests/touch.test.mjs` (gestures, camera turn maths, touch wording, page ids), `node tests/ui-smoke.test.mjs`
+  (drives the HUD with touch and mouse against a stand-in page) and `node tests/ships.test.mjs` (the newer ship classes,
+  their abilities, carrier wings and the computer building them).
 
 ## The map
 A 4800 × 3400 system, point-symmetric so both starts are equal. Each side has a home cluster of three moons, a richer flank
@@ -36,7 +37,8 @@ Construction is faster in training, every step can be skipped, and you can exit 
 ## Rules in brief
 - Aether is mined from moons by mining ships and delivered to a starbase or refinery.
 - Crew grows over time from starbases (and habitats) and is spent on ships.
-- Construction ships build stations; shipyards build warships; the research station unlocks the battlecruiser and upgrades.
+- Construction ships build stations; shipyards build warships; the research station unlocks the siege ship, battlecruiser
+  and carrier, and researches upgrades.
 - Shields absorb damage first and recharge after 5 s out of combat. Inside the Ion Veil (map centre) shields do nothing.
 - You lose when you have no stations and no construction ships left.
 
@@ -47,6 +49,22 @@ Construction is faster in training, every step can be skipped, and you can exit 
   and Glint frigates sing a Mending Chorus that restores 100 hull to every friendly ship and station nearby
   (each target can be mended once every 10 s). Crystal meshes are built by `makeChoirShip` / `makeChoirStation`.
 - The start screen lets you pick your faction and an opponent (or Random among the other two).
+
+## Warships
+Every shipyard builds seven classes. Names differ by faction (Solari / Vashkar / Choir):
+
+| Class | Names | Role | Hotkey |
+|---|---|---|---|
+| Scout | Lark / Skulk / Mote | Fast, sees far, weak gun. **Sensor Flare** lights up a spot up to 1000 away for 12 s. | E |
+| Frigate | Kestrel / Wasp / Glint | Fast line ship with the faction's frigate ability (see above). | F |
+| Destroyer | Aegis / Talon / Chorister | Sturdy all-rounder. **Shield Overcharge**. | D |
+| Support ship | Haven / Harrow / Cantor | Aura for friendly ships within 260: Haven +20 shield/s under fire, Harrow reloads 35% faster, Cantor +16 hull/s under fire. Abilities: **Bulwark Field** (40% less damage for 6 s), **Shield Jammer** (strips 80 enemy shield and stops recharge for 12 s), **Prism Shell** (refills nearby shields). | R |
+| Siege ship | Heliostat / Ballista / Shardsinger | Needs a research station. Long-range torpedoes (650) but short sight, so it needs spotters. **Bombard** shells a point up to 950 away for 220 damage in a 150 blast after 1.6 s. | B |
+| Battlecruiser | Sovereign / Leviathan / Cathedral | Needs a research station. **Torpedo Barrage**. | V |
+| Carrier | Zenith / Hivemaw / Orchard | Needs a research station. Leaves the yard with a full wing of fighters (Spark ×4 / Gnat ×7 / Seedling ×4) and grows a new one every 8 s; fighters guard the carrier and attack what it fights, and die with it. Abilities: **Scramble Wing** (full wing at once), **Swarm Frenzy** (fighters fire twice as fast for 8 s), **Bloom** (full wing and +300 hull). | N |
+
+Fighters can't be selected or ordered, and don't count as losses. When several abilities are selected, Q fires them all
+and each ability button fires only its own.
 
 ## Play
 Live on GitHub Pages: https://lewis289.github.io/driftline-aether-wars/
